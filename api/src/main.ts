@@ -29,10 +29,12 @@ for (const a of assets) files.get(`/a/${a}`, () => new Response(
 
 const app = new Elysia({ serve: { maxRequestBodySize: 1024 * 1024 * 0.05 } })
     .get('/', ({ cookie }) => {
-        const user = cookie.session?.value ? userDB.getLink('sessions', cookie.session.value) : null;
-        return user ? Response.redirect('/home') : getSSRBody();
-    }, { detail: { hide: true }, cookie: t.Object({ session: t.Optional(t.String()) }) })
-    .get('/*', ({ cookie }) => getSSRBody(cookie.session?.value), { detail: { hide: true }, cookie: t.Object({ session: t.Optional(t.String()) }) })
+        const user = userDB.getSession(cookie.session?.value);
+        return user ? Response.redirect('/home') : getSSRBody(cookie.session?.value, cookie.uid?.value);
+    }, { detail: { hide: true }, cookie: t.Object({ session: t.Optional(t.String()), uid: t.Optional(t.String()) }) })
+    .get('/auth/login', Response.redirect('/auth'))
+    .get('/auth/join', Response.redirect('/auth'))
+    .get('/*', ({ cookie }) => getSSRBody(cookie.session?.value, cookie.uid?.value), { detail: { hide: true }, cookie: t.Object({ session: t.Optional(t.String()), uid: t.Optional(t.String()) }) })
     .get('/favicon.ico', () => new Response(
         fs.createReadStream(path.join(import.meta.dirname, '..', '..', 'app', 'public', 'favicon.ico')),
         { headers: { 'cache-control': 'public, max-age=31536000, immutable, no-transform', 'content-type': 'image/x-icon' } }

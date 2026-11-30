@@ -10,7 +10,7 @@ const home = new Elysia({ name: 'home' })
     .guard({ detail: { hide: true } })
 
     .get('/api/v2/home', async ({ cookie: { session } }) => {
-        const user = userDB.getLink('sessions', session.value);
+        const user = userDB.getSession(session.value);
         if (!user) return status(401, { error: 'not logged in' });
 
         const passkeys = user.passkeyIds.map(e => passkeyDB.get(e)).filter((e): e is DBPasskey => e !== undefined).map((pk) => {
@@ -28,8 +28,11 @@ const home = new Elysia({ name: 'home' })
     }, { cookie: t.Cookie({ session: t.String() }) })
 
     .post('/api/auth/passkeys/delete', async ({ body, cookie: { session } }) => {
-        const user = userDB.getLink('sessions', session.value);
+        const user = userDB.getSession(session.value);
         if (!user) return status(401, { error: 'not logged in' });
+
+        const passkey = passkeyDB.get(body.id);
+        if (!passkey || passkey.userId !== user.id || !user.passkeyIds.includes(body.id)) return status(404, { error: 'passkey not found' });
 
         passkeyDB.remove(body.id);
         userDB.update(user.id, { passkeyIds: user.passkeyIds.filter(i => i !== body.id) });

@@ -1,8 +1,11 @@
+import type { PublicKeyCredentialDescriptorJSON } from '@simplewebauthn/browser';
+
 declare global {
     interface Window {
         props: {
-            instance: {
-                allowPasskeys: boolean;
+            passkeys: {
+                enabled: boolean;
+                allowCredentials: PublicKeyCredentialDescriptorJSON[];
             }
 
             user: {

@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { useLocation } from 'wouter-preact'
 
-import { startAuthentication } from '@simplewebauthn/browser'
+import { startAuthentication, type PublicKeyCredentialDescriptorJSON } from '@simplewebauthn/browser'
 
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
+
+import { ArrowRight } from 'lucide-react';
 
 import api, { errorFrom } from '@/lib/eden'
 
@@ -13,137 +15,217 @@ import type { TargetedEvent, TargetedKeyboardEvent } from 'preact'
 
 const searchParams = new URLSearchParams(window.location.search);
 
-export default function Auth({ act }: { act: 'login' | 'join' }) {
+const safeTo = (() => {
+    const to = searchParams.get('to');
+    if (!to || !to.startsWith('/')) return null;
+    try {
+        const url = new URL(to, location.origin);
+        return url.origin === location.origin ? url.href : null;
+    } catch {
+        return null;
+    }
+})();
+
+const Or = () => (
+    <div className='relative flex items-center gap-3'>
+        <div className='flex-1 h-px bg-border' />
+        <span className='text-xs text-muted-foreground'>or</span>
+        <div className='flex-1 h-px bg-border' />
+    </div>
+)
+
+export default function Auth() {
     const [, navigate] = useLocation();
 
-    const [allowCredentials] = useState<any[]>(JSON.parse(localStorage.getItem('passkeys') || '[]'));
-    const [showingAll, setShowingAll] = useState<boolean>(allowCredentials.length < 1);
+    const [flowStep, setFlowStep] = useState<'username' | 'create' | 'password'>('username');
+    const [hasPasskeys, setHasPasskeys] = useState(false);
 
-    const [standardError, setStandardError] = useState<string>('');
+    const [error, setError] = useState<string>('');
+    const [busy, setBusy] = useState(false);
 
     const [usernameInput, setUsernameInput] = useState<string>('');
     const [passwordInput, setPasswordInput] = useState<string>('');
+    const [passwordConfInput, setPasswordConfInput] = useState<string>('');
 
+    const passkeyRef = useRef<HTMLButtonElement>(null);
     const passwordRef = useRef<HTMLInputElement>(null);
-    const buttonRef = useRef<HTMLButtonElement>(null);
+    const passwordConfRef = useRef<HTMLInputElement>(null);
 
-    useEffect(() => {
-        if (searchParams.get('to') && window.props.user) location.href = `${location.origin}${searchParams.get('to')}`;
-        else if (window.props.user) navigate('/home');
-        else if (!showingAll) doWebAuthn(true);
-    }, []);
+    const passkeysEnabled = window.props.passkeys.enabled;
+    const showPasskey = passkeysEnabled && (flowStep === 'username' || (flowStep === 'password' && hasPasskeys));
 
-    const doWebAuthn = async (fromInitial?: boolean) => {
-        const res = await api.auth.webauthn.login.options.post({});
-        if (!res.data) return alert(errorFrom(res));
-
-        if (!showingAll) {
-            res.data.allowCredentials = allowCredentials.map(e => ({ ...e, type: 'public-key' }));
-            res.data.userVerification = 'required';
-        }
-
-        let assertionResp;
-        try {
-            assertionResp = await startAuthentication({ optionsJSON: res.data });
-        } catch (err: any) {
-            console.log(err);
-            if (!fromInitial) setStandardError('failed to complete passkey authentication. try again or sign in with another method.');
-            return;
-        }
-
-        api.auth.webauthn.login.verify.post(assertionResp).then((res) => {
-            if (res.data) location.reload();
-            else setStandardError(errorFrom(res));
-        });
+    const next = () => {
+        if (safeTo) location.replace(safeTo);
+        else location.replace('/home');
     }
 
-    const handleLogin = () => api.auth.account.post({
-        act,
-        username: usernameInput,
-        password: passwordInput
-    }).then((res) => {
-        if (res.data) {
-            if (searchParams.get('to')) location.href = `${location.origin}${searchParams.get('to')}`;
-            else location.href = '/home';
-        } else setStandardError(errorFrom(res));
-    });
+    const doWebAuthn = async (allowedIds?: PublicKeyCredentialDescriptorJSON[], skipErrors?: boolean) => {
+        setError('');
+
+        try {
+            const res = await api.auth.webauthn.login.options.post({ username: flowStep === 'password' ? usernameInput : '' });
+            if (!res.data) {
+                if (!skipErrors) setError(errorFrom(res));
+                return;
+            }
+
+            if (allowedIds) {
+                res.data.allowCredentials = allowedIds;
+                res.data.userVerification = 'required';
+            }
+
+            const assertionResp = await startAuthentication({ optionsJSON: res.data });
+            const verification = await api.auth.webauthn.login.verify.post(assertionResp);
+
+            if (verification.data) next();
+            else setError(errorFrom(verification));
+        } catch (err) {
+            console.log(err);
+            if (!skipErrors) setError('failed to complete passkey authentication. try again or sign in with another method.');
+        }
+    }
+
+    const submit = async (e: TargetedEvent<HTMLFormElement>) => {
+        e.preventDefault();
+        if (busy) return;
+        setError('');
+
+        if (flowStep === 'create' && passwordInput !== passwordConfInput) return setError('passwords do not match');
+
+        setBusy(true);
+
+        try {
+            if (flowStep === 'username') {
+                const res = await api.auth.flow.username.post({ username: usernameInput });
+
+                if (res.data) {
+                    setHasPasskeys(res.data.passkeys.length > 0);
+                    setFlowStep('password');
+                } else if (res.error?.status === 404) setFlowStep('create');
+                else setError(errorFrom(res));
+            } else {
+                const res = await api.auth.flow[flowStep].post({ username: usernameInput, password: passwordInput });
+
+                if (res.data && 'user' in res.data) next();
+                else setError(errorFrom(res));
+            }
+        } catch (err) {
+            console.log(err);
+            setError('something went wrong. try again.');
+        } finally {
+            setBusy(false);
+        }
+    }
+
+    useEffect(() => {
+        const { allowCredentials } = window.props.passkeys;
+
+        if (window.props.user) {
+            if (safeTo) location.replace(safeTo);
+            else navigate('/home', { replace: true });
+        } else if (passkeysEnabled && allowCredentials.length > 0) doWebAuthn(allowCredentials, true);
+    }, []);
+
+    useEffect(() => {
+        if (flowStep === 'password' && passkeyRef.current) passkeyRef.current.focus();
+        else if (flowStep !== 'username') passwordRef.current?.focus();
+    }, [flowStep]);
+
+    if (window.props.user) return null;
 
     return (
         <div className='min-h-screen flex items-center justify-center bg-muted/30'>
-            <Card className='w-11/12 md:w-full max-w-sm'>
-                <CardHeader className='text-center flex flex-col items-center gap-0 pb-2'>
+            <Card className='w-11/12 md:w-full max-w-sm md:gap-3!'>
+                <CardHeader className='text-center flex flex-col items-center gap-0'>
                     <CardTitle className='text-xl'>voauth</CardTitle>
-                    <CardDescription>{act === 'join' ? 'join voauth to authorize applications' : 'log in to authorize applications'}</CardDescription>
+                    <CardDescription>
+                        {flowStep === 'username' ? (safeTo ? 'login with voauth to continue' : passkeysEnabled ? 'enter your username or tap your passkey' : 'enter your username to continue') :
+                            flowStep === 'create' ? 'you don\'t have an account. register one:' :
+                                hasPasskeys && passkeysEnabled ? 'use your passkey or enter your password' : 'enter your password to continue'}
+                    </CardDescription>
                 </CardHeader>
 
-                {showingAll || !window.props.instance.allowPasskeys ? (
-                    <CardContent className='space-y-4'>
-                        <form onSubmit={(e) => (e.preventDefault(), handleLogin())} className='space-y-4'>
-                            <Input
-                                id='username'
-                                placeholder='username'
-                                type='text'
-                                value={usernameInput}
-                                required
-                                autoFocus
-                                className='space-y-1.5'
-                                onInput={(e: TargetedEvent<HTMLInputElement>) => setUsernameInput(e.currentTarget.value)}
-                                onKeyDown={(e: TargetedKeyboardEvent<HTMLInputElement>) => e.key === 'Enter' && passwordRef.current?.focus()}
-                            />
+                <CardContent>
+                    <form className='space-y-3' onSubmit={submit}>
+                        {flowStep === 'username' ? (
+                            <div className='flex gap-3'>
+                                <Input
+                                    placeholder='username'
+                                    type='text'
+                                    value={usernameInput}
+                                    minLength={2}
+                                    maxLength={16}
+                                    required
+                                    autoFocus
+                                    name='username'
+                                    autocomplete='username'
+                                    onInput={(e: TargetedEvent<HTMLInputElement>) => setUsernameInput(e.currentTarget.value)}
+                                />
 
+                                <Button type='submit' size='icon' variant='outline' disabled={busy}><ArrowRight /></Button>
+                            </div>
+                        ) : (
+                            <input type='text' name='username' autocomplete='username' value={usernameInput} readOnly hidden />
+                        )}
+
+                        {flowStep === 'username' && showPasskey && <Or />}
+
+                        {showPasskey && (
+                            <button
+                                type='button'
+                                ref={passkeyRef}
+                                onClick={() => doWebAuthn()}
+                                className='w-full border-2 border-dashed border-border hover:bg-muted/50 outline-none focus:border-muted-foreground py-4 rounded-lg flex items-center justify-center transition-colors duration-150 cursor-pointer'
+                            >
+                                <span className='text-sm text-muted-foreground'>tap to use a passkey</span>
+                            </button>
+                        )}
+
+                        {flowStep === 'password' && showPasskey && <Or />}
+
+                        {flowStep !== 'username' && <>
                             <Input
-                                id='password'
+                                key={flowStep}
                                 placeholder='password'
                                 type='password'
-                                value={passwordInput}
-                                required
                                 ref={passwordRef}
-                                className='space-y-1.5'
+                                value={passwordInput}
+                                minLength={6}
+                                maxLength={48}
+                                required
+                                name='password'
+                                autocomplete={flowStep === 'create' ? 'new-password' : 'current-password'}
                                 onInput={(e: TargetedEvent<HTMLInputElement>) => setPasswordInput(e.currentTarget.value)}
-                                onKeyDown={(e: TargetedKeyboardEvent<HTMLInputElement>) => e.key === 'Enter' && buttonRef.current?.click()}
+                                onKeyDown={(e: TargetedKeyboardEvent<HTMLInputElement>) => {
+                                    if (flowStep !== 'create' || e.key !== 'Enter') return;
+                                    e.preventDefault();
+                                    passwordConfRef.current?.focus();
+                                }}
                             />
 
-                            {standardError && (
-                                <p className='text-destructive text-sm'>{standardError}</p>
+                            {flowStep === 'create' && (
+                                <Input
+                                    placeholder='confirm password'
+                                    type='password'
+                                    ref={passwordConfRef}
+                                    value={passwordConfInput}
+                                    minLength={6}
+                                    maxLength={48}
+                                    required
+                                    name='confirm-password'
+                                    autocomplete='new-password'
+                                    onInput={(e: TargetedEvent<HTMLInputElement>) => setPasswordConfInput(e.currentTarget.value)}
+                                />
                             )}
 
-                            <Button ref={buttonRef} type='submit' variant='outline' className='w-full cursor-pointer'>log in</Button>
-                        </form>
-
-                        <div className='relative flex items-center gap-3'>
-                            <div className='flex-1 h-px bg-border' />
-                            <span className='text-xs text-muted-foreground'>or</span>
-                            <div className='flex-1 h-px bg-border' />
-                        </div>
-
-                        {window.props.instance.allowPasskeys && (
-                            <Button variant='outline' className='w-full cursor-pointer' onClick={() => doWebAuthn()}>
-                                use a passkey
+                            <Button type='submit' className='w-full' variant='outline' disabled={busy}>
+                                {flowStep === 'create' ? 'create account' : 'login'}
                             </Button>
-                        )}
+                        </>}
 
-                        <Button variant='outline' className='w-full cursor-pointer -mt-1' onClick={() => act === 'join' ? navigate('/auth/login') : navigate('/auth/join')}>
-                            {act === 'join' ? 'i already have an account' : 'i don\'t have an account'}
-                        </Button>
-                    </CardContent>
-                ) : (
-                    <CardContent className='space-y-3'>
-                        <button
-                            onClick={() => doWebAuthn()}
-                            className='w-full border-2 border-dashed border-border hover:bg-muted/50 p-6 rounded-lg flex items-center justify-center transition-colors duration-150 cursor-pointer'
-                        >
-                            <span className='text-sm text-muted-foreground'>authenticate with your passkey</span>
-                        </button>
-
-                        {standardError && (
-                            <p className='text-destructive text-sm'>{standardError}</p>
-                        )}
-
-                        <Button variant='ghost' size='sm' className='w-full cursor-pointer text-muted-foreground' onClick={() => setShowingAll(true)}>
-                            sign in with another method
-                        </Button>
-                    </CardContent>
-                )}
+                        {error && (<p className='text-destructive text-sm'>{error}</p>)}
+                    </form>
+                </CardContent>
             </Card>
         </div>
     )

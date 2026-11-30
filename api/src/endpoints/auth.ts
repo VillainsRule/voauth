@@ -1,91 +1,124 @@
-import crypto from 'node:crypto';
-
 import { Elysia, status, t } from 'elysia';
 
-import userDB from '../db/impl/UserDB';
+import userDB, { SESSION_TTL } from '../db/impl/UserDB';
 
-import Hasher from '../util/hasher';
+import Hasher, { passwordError } from '../util/hasher';
+import { clientIP, createLimiter } from '../util/ratelimit';
 
 const passkeysConfigured = typeof process.env.RP_ID === 'string';
+
+const lookupLimiter = createLimiter(30, 60 * 1000);
+const accountLimiter = createLimiter(20, 60 * 1000);
+const joinLimiter = createLimiter(5, 60 * 60 * 1000);
+const loginFailures = createLimiter(10, 15 * 60 * 1000);
+
+const tooMany = () => status(429, { error: 'too many attempts, please try again later' });
 
 const auth = new Elysia({ name: 'auth' })
     .guard({ detail: { hide: true } })
 
-    .post('/api/auth/account', async ({ body, cookie: { session } }) => {
+    .post('/api/auth/flow/username', async ({ body, request, server }) => {
+        if (lookupLimiter.hit(clientIP(request, server))) return tooMany();
+
+        if (body.username.length < 2) return status(400, { error: 'username too short' });
+        if (body.username.length > 16) return status(413, { error: 'username too long' });
+
+        const user = userDB.getLink('username', body.username);
+        if (user) return { passkeys: user.passkeyIds };
+        return status(404, { error: 'user not found' });
+    }, { body: t.Object({ username: t.String() }) })
+
+    .post('/api/auth/flow/create', async ({ body, request, server, cookie: { session } }) => {
+        const ip = clientIP(request, server);
+        if (accountLimiter.hit(ip)) return tooMany();
+
+        const pwError = passwordError(body.password);
+        if (pwError) return status(400, { error: pwError });
+
+        const user = userDB.getLink('username', body.username);
+        if (user) return status(403, { error: 'username already taken' });
+
+        if (body.username.length < 2) return status(400, { error: 'username too short' });
+        if (body.username.length > 16) return status(413, { error: 'username too long' });
+
+        if (joinLimiter.hit(ip)) return tooMany();
+
+        const newUser = userDB.add({
+            id: userDB.keys.length,
+            username: body.username,
+            password: Hasher.encode(body.password),
+            sessions: [],
+            passkeyIds: [],
+            connectedIds: []
+        });
+
+        session.value = userDB.createSession(newUser);
+        session.httpOnly = true;
+        session.path = '/';
+        session.sameSite = 'lax';
+        session.secure = true;
+        session.expires = new Date(Date.now() + SESSION_TTL);
+
+        return { user: { id: newUser.id, username: newUser.username }, instance: { passkeysConfigured } };
+    }, { body: t.Object({ username: t.String(), password: t.String() }), cookie: t.Object({ session: t.Optional(t.String()) }) })
+
+    .post('/api/auth/flow/password', async ({ body, request, server, cookie: { session, uid } }) => {
         try {
+            const ip = clientIP(request, server);
+            if (accountLimiter.hit(ip)) return tooMany();
+
+            if (body.password.length > 100) return status(413, { error: 'password too long' });
+
             const user = userDB.getLink('username', body.username);
-            if (user) {
-                const isValidPassword = Hasher.matches(body.password, user.password);
-                if (!isValidPassword) {
-                    if (body.act === 'join') return status(401, { error: 'an account with that name already exists' });
-                    else return status(401, { error: 'incorrect password' });
-                }
+            if (!user) return status(404, { error: 'user not found' });
 
-                const newSession = crypto.randomBytes(32).toString('hex');
-                userDB.update(user.id, { sessions: [...user.sessions, newSession] });
+            if (loginFailures.blocked(ip)) return tooMany();
 
-                session.value = newSession;
-                session.httpOnly = true;
-                session.path = '/';
-                session.sameSite = 'lax';
-                session.secure = true;
-                session.expires = new Date(Date.now() + 1000 * 60 * 60 * 24 * 14);
-
-                return { user: { id: user.id, username: user.username }, instance: { passkeysConfigured } };
-            } else {
-                if (body.act === 'login') return status(401, { error: 'no account with that name exists' });
-
-                if (body.password.length < 4) return status(400, { error: 'password is too short' });
-                if (body.password.length > 24) return status(413, { error: 'password too long' });
-
-                if (body.username.length < 2) return status(400, { error: 'username too short' });
-                if (body.username.length > 16) return status(413, { error: 'username too long' });
-
-                const newSession = crypto.randomBytes(32).toString('hex');
-                const nextID = userDB.keys.length;
-
-                userDB.add({
-                    id: nextID,
-                    username: body.username,
-                    password: Hasher.encode(body.password),
-                    sessions: [newSession],
-                    passkeyIds: [],
-                    connectedIds: []
-                });
-
-                session.value = newSession;
-                session.httpOnly = true;
-                session.path = '/';
-                session.sameSite = 'lax';
-                session.secure = true;
-                session.expires = new Date(Date.now() + 1000 * 60 * 60 * 24 * 14);
-
-                return { user: { id: nextID, username: body.username }, instance: { passkeysConfigured } };
+            if (!Hasher.matches(body.password, user.password)) {
+                loginFailures.hit(ip);
+                return status(401, { error: 'incorrect password' });
             }
+
+            session.value = userDB.createSession(user);
+            session.httpOnly = true;
+            session.path = '/';
+            session.sameSite = 'lax';
+            session.secure = true;
+            session.expires = new Date(Date.now() + SESSION_TTL);
+
+            const expireDate = new Date()
+            expireDate.setDate(expireDate.getDate() + 400)
+
+            uid.value = user.id;
+            uid.httpOnly = true;
+            uid.path = '/';
+            uid.sameSite = 'lax';
+            uid.secure = true;
+            uid.expires = expireDate;
+
+            return { user: { id: user.id, username: user.username }, instance: { passkeysConfigured } };
         } catch (error) {
             console.error(error);
             return status(500, {});
         }
-    }, { body: t.Object({ act: t.Union([t.Literal('login'), t.Literal('join')]), username: t.String(), password: t.String() }) })
+    }, { body: t.Object({ username: t.String(), password: t.String() }) })
 
     .post('/api/auth/password', async ({ body, cookie: { session } }) => {
-        const user = userDB.getLink('sessions', session.value);
+        const user = userDB.getSession(session.value);
         if (!user) return status(401, { error: 'not logged in' });
 
-        if (body.password.length < 8) return status(400, { error: 'password is too short' });
-        if (body.password.length > 100) return status(413, { error: 'password too long' });
+        const pwError = passwordError(body.password);
+        if (pwError) return status(400, { error: pwError });
 
-        userDB.update(user.id, { password: Hasher.encode(body.password) });
+        userDB.update(user.id, { password: Hasher.encode(body.password), sessions: [session.value] });
 
         return {};
     }, { body: t.Object({ password: t.String() }), cookie: t.Cookie({ session: t.String() }) })
 
-    .post('/api/auth/logout', async ({ cookie: { session } }) => {
-        const user = userDB.getLink('sessions', session.value);
-        if (!user) return {};
+    .post('/api/auth/logout', async ({ cookie: { session, uid } }) => {
+        const user = userDB.getSession(session.value);
 
-        user.sessions = user.sessions.filter(s => s !== session.value);
-        userDB.update(user.id, { sessions: user.sessions });
+        if (user) userDB.update(user.id, { sessions: user.sessions.filter(s => s !== session.value) });
 
         session.value = '';
         session.httpOnly = true;
@@ -94,7 +127,14 @@ const auth = new Elysia({ name: 'auth' })
         session.maxAge = 0;
         session.secure = true;
 
+        uid.value = '';
+        uid.httpOnly = true;
+        uid.path = '/';
+        uid.sameSite = 'lax';
+        uid.maxAge = 0;
+        uid.secure = true;
+
         return {};
-    }, { cookie: t.Cookie({ session: t.String() }) })
+    }, { cookie: t.Cookie({ session: t.String(), uid: t.Optional(t.String()) }) })
 
 export default auth;

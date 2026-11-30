@@ -1,23 +1,27 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+import passkeyDB from '../db/impl/PasskeyDB';
 import userDB from '../db/impl/UserDB';
 
 const distDir = path.resolve(import.meta.dirname, '../../../app/dist');
 
-export const getSSRBody = (sessionValue?: string, inputProps?: object): Response => {
+export const getSSRBody = (sessionValue?: string, uidValue?: string, inputProps?: object): Response => {
     let index = fs.readFileSync(path.join(distDir, 'index.html'), 'utf-8');
 
-    const user = sessionValue ? userDB.getLink('sessions', sessionValue) : null;
+    const user = userDB.getSession(sessionValue);
+
+    const resolvedUser = !user && uidValue && typeof process.env.RP_ID === 'string' && userDB.get(Number(uidValue));
+    const allowCredentials = resolvedUser ? resolvedUser.connectedIds.map(e => passkeyDB.get(e)).filter(e => !!e).map(e => e && ({ id: e.id, transports: e.transports })) : [];
 
     const props = {
         user: user ? { id: user.id, username: user.username } : null,
-        instance: { allowPasskeys: typeof process.env.RP_ID === 'string' }
+        passkeys: { enabled: typeof process.env.RP_ID === 'string', allowCredentials }
     }
 
     if (inputProps) Object.assign(props, inputProps);
 
-    const safeProps = JSON.stringify(props).replace(/<\//g, '<\\/').replace(/"/g, '\\"');
+    const safeProps = JSON.stringify(JSON.stringify(props)).slice(1, -1).replace(/</g, '\\u003c');
     index = index.replace('__ssr_props__', () => safeProps);
 
     return new Response(index, { headers: { 'Content-Type': 'text/html' } });

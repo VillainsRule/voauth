@@ -130,17 +130,19 @@ class LinkedDB<
     }
 
     get(id: T['id']): T | undefined {
-        return this.db.target[id];
+        return Object.hasOwn(this.db.target, id) ? this.db.target[id] : undefined;
     }
 
     getLink<K extends LinkedKeyProps<Keys>>(linkKey: K, linkValue: string | number): T | undefined {
-        const id = this.links[linkKey as string]?.[linkValue] as T['id'] | undefined;
-        return id === undefined ? undefined : this.get(id);
+        const map = this.links[linkKey as string];
+        if (!map || !Object.hasOwn(map, linkValue)) return undefined;
+        return this.get(map[linkValue] as T['id']);
     }
 
     getLinks<K extends LinkedKeyProps<Keys>>(linkKey: K, linkValue: string | number): T[] {
-        const ids = this.links[linkKey as string]?.[linkValue] as T['id'][] | undefined;
-        return ids === undefined ? [] : ids.map(id => this.get(id)!);
+        const map = this.links[linkKey as string];
+        if (!map || !Object.hasOwn(map, linkValue)) return [];
+        return (map[linkValue] as T['id'][]).map(id => this.get(id)!);
     }
 
     update(id: T['id'], updates: Partial<T>): boolean {
@@ -155,7 +157,8 @@ class LinkedDB<
     }
 
     remove(id: T['id']): void {
-        const item = this.db.target[id];
+        const item = this.get(id);
+        if (!item) return;
         this.removeLinks(item);
         this.keys.splice(this.keys.indexOf(id), 1);
         delete this.db.target[id];
@@ -171,7 +174,7 @@ class LinkedDB<
     }
 
     has(id: T['id']): boolean {
-        return !!this.db.target[id];
+        return this.get(id) !== undefined;
     }
 
     getSize(): number {

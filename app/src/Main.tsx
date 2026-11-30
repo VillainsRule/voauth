@@ -11,7 +11,6 @@ import './global.css'
 
 const Landing = lazy(() => import('./components/routes/Landing.tsx'))
 const Auth = lazy(() => import('./components/routes/Auth.tsx'))
-
 const Home = lazy(() => import('./components/routes/home/Home.tsx'))
 const App = lazy(() => import('./components/routes/home/apps/[id]/App.tsx'))
 
@@ -20,9 +19,7 @@ render(<TooltipProvider>
         <Switch>
             <Route path='/' component={Landing} />
 
-            <Route path='/auth/login'><Auth act='login' /></Route>
-            <Route path='/auth/join'><Auth act='join' /></Route>
-
+            <Route path='/auth' component={Auth} />
             <Route path='/home' component={Home} />
             <Route path='/home/apps/:id' component={App} />
 

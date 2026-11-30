@@ -144,8 +144,8 @@ export default function Home() {
 
                         <Button variant='secondary' className='w-full text-xs h-8 text-muted-foreground' onClick={() => shadd.prompt(
                             'change password',
-                            'enter your new password below. it must be at least 8 characters long.',
-                            { placeholder: 'new password', minLength: 8, maxLength: 100, password: true },
+                            'enter your new password below (6-48 characters).',
+                            { placeholder: 'new password', minLength: 6, maxLength: 48, password: true, validate: (v: string) => v.length >= 6 && v.length <= 48 },
                             (value: string) => api.auth.password.post({ password: value }).then((res) => {
                                 if (res.data) shadd.close();
                                 else shadd.setError(errorFrom(res));

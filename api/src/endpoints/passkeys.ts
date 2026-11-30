@@ -1,5 +1,3 @@
-import crypto from 'node:crypto';
-
 import Elysia, { status, t } from 'elysia';
 
 import {
@@ -14,11 +12,18 @@ import {
 } from '@simplewebauthn/server';
 
 import passkeyDB from '../db/impl/PasskeyDB';
-import userDB from '../db/impl/UserDB';
+import userDB, { SESSION_TTL } from '../db/impl/UserDB';
+
+import { clientIP, createLimiter } from '../util/ratelimit';
 
 const currentRegistrations: Record<number, { name: string, value: string, expiry: number }> = {};
 
+const loginChallenges = new Map<string, number>();
+
+const loginLimiter = createLimiter(30, 60 * 1000);
+
 const passkeysConfigured = typeof process.env.RP_ID === 'string';
+const expectedOrigin = process.env.RP_ID === 'localhost' ? 'http://localhost:4466' : `https://${process.env.RP_ID}`;
 
 const passkeys = new Elysia({ name: 'passkeys' })
     .guard({ detail: { hide: true } })
@@ -26,7 +31,7 @@ const passkeys = new Elysia({ name: 'passkeys' })
     .post('/api/auth/webauthn/register/options', async ({ body, cookie: { session } }) => {
         if (!passkeysConfigured) return status(404);
 
-        const user = userDB.getLink('sessions', session.value);
+        const user = userDB.getSession(session.value);
         if (!user) return status(401, { error: 'not logged in' });
 
         if (body.name.length < 1) return status(400, { error: 'name too short' });
@@ -64,11 +69,10 @@ const passkeys = new Elysia({ name: 'passkeys' })
         return opts;
     }, { body: t.Object({ name: t.String() }), cookie: t.Cookie({ session: t.String() }) })
 
-    .post('/api/auth/webauthn/register/verify', async ({ body, headers: { origin }, cookie: { session } }) => {
+    .post('/api/auth/webauthn/register/verify', async ({ body, cookie: { session } }) => {
         if (!passkeysConfigured) return status(404);
-        if (!origin) return status(404);
 
-        const user = userDB.getLink('sessions', session.value);
+        const user = userDB.getSession(session.value);
         if (!user) return status(401, { error: 'not logged in' });
 
         const currentChallenge = currentRegistrations[user.id];
@@ -84,7 +88,7 @@ const passkeys = new Elysia({ name: 'passkeys' })
             verification = await verifyRegistrationResponse({
                 response: passableBody,
                 expectedChallenge: currentChallenge.value,
-                expectedOrigin: origin,
+                expectedOrigin,
                 expectedRPID: process.env.RP_ID!
             });
         } catch (error) {
@@ -152,13 +156,22 @@ const passkeys = new Elysia({ name: 'passkeys' })
         cookie: t.Cookie({ session: t.String() })
     })
 
-    .post('/api/auth/webauthn/login/options', async ({ cookie: { webauthn } }) => {
+    .post('/api/auth/webauthn/login/options', async ({ body, request, server, cookie: { webauthn } }) => {
         if (!passkeysConfigured) return status(404);
+        if (loginLimiter.hit(clientIP(request, server))) return status(429, { error: 'too many attempts, please try again later' });
+
+        const resolvedUser = body.username && userDB.getLink('username', body.username);
+        const allowCredentials = resolvedUser ? resolvedUser.connectedIds.map(e => passkeyDB.get(e)).filter(e => !!e).map(e => e && ({ id: e.id, transports: e.transports })) : [];
 
         const options = await generateAuthenticationOptions({
             rpID: process.env.RP_ID!,
-            userVerification: 'preferred'
+            userVerification: 'preferred',
+            allowCredentials
         });
+
+        const now = Date.now();
+        for (const [c, exp] of loginChallenges) if (exp < now) loginChallenges.delete(c);
+        loginChallenges.set(options.challenge, now + 2 * 60 * 1000);
 
         webauthn.value = options.challenge;
         webauthn.httpOnly = true;
@@ -167,19 +180,21 @@ const passkeys = new Elysia({ name: 'passkeys' })
         webauthn.secure = true;
 
         return options;
-    })
+    }, { body: t.Object({ username: t.Optional(t.String()) }) })
 
-    .post('/api/auth/webauthn/login/verify', async ({ body, headers: { origin }, cookie: { webauthn, session } }) => {
+    .post('/api/auth/webauthn/login/verify', async ({ body, cookie: { webauthn, session } }) => {
         if (!passkeysConfigured) return status(404);
-        if (!origin) return status(404);
 
-        const passableBody = body as AuthenticationResponseJSON;
+        const challenge = webauthn.value;
+        const challengeExpiry = loginChallenges.get(challenge);
+        loginChallenges.delete(challenge);
+        if (!challengeExpiry || challengeExpiry < Date.now()) return status(400, { error: 'challenge has expired, please try again' });
 
         const passkey = passkeyDB.get(body.id);
         if (!passkey) return status(401, { error: 'could not find passkey' });
 
         const user = userDB.get(passkey.userId);
-        if (!user) return status(401, { error: 'could not find passkey' });
+        if (!user || !user.passkeyIds.includes(passkey.id)) return status(401, { error: 'could not find passkey' });
 
         if (body.response.userHandle) {
             if (Buffer.from(body.response.userHandle, 'base64').toString() !== user.id.toString())
@@ -190,9 +205,9 @@ const passkeys = new Elysia({ name: 'passkeys' })
 
         try {
             verification = await verifyAuthenticationResponse({
-                response: passableBody,
-                expectedChallenge: webauthn.value,
-                expectedOrigin: origin,
+                response: body as AuthenticationResponseJSON,
+                expectedChallenge: challenge,
+                expectedOrigin,
                 expectedRPID: process.env.RP_ID!,
                 credential: {
                     id: passkey.id,
@@ -208,19 +223,17 @@ const passkeys = new Elysia({ name: 'passkeys' })
 
         if (!verification.verified) return status(400, { error: 'could not verify authentication' });
 
-        passkeyDB.update(verification.authenticationInfo.credentialID, {
+        passkeyDB.update(passkey.id, {
             counter: verification.authenticationInfo.newCounter,
             lastUsed: Date.now()
         });
 
-        const newSession = crypto.randomBytes(32).toString('hex');
-        userDB.update(user.id, { sessions: [...user.sessions, newSession] });
-
-        session.value = newSession;
+        session.value = userDB.createSession(user);
         session.httpOnly = true;
         session.path = '/';
         session.sameSite = 'lax';
         session.secure = true;
+        session.expires = new Date(Date.now() + SESSION_TTL);
 
         webauthn.value = '';
         webauthn.httpOnly = true;
@@ -242,7 +255,6 @@ const passkeys = new Elysia({ name: 'passkeys' })
             }),
             type: t.Literal('public-key')
         }),
-        headers: t.Object({ origin: t.Optional(t.String()) }),
         cookie: t.Cookie({ webauthn: t.String() })
     })
 

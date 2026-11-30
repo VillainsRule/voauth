@@ -5,12 +5,21 @@ import Elysia, { status, t } from 'elysia';
 import appDB from '../db/impl/AppDB.js';
 import userDB from '../db/impl/UserDB.js';
 
+const isHttpURL = (value: string): boolean => {
+    try {
+        const { protocol } = new URL(value);
+        return protocol === 'https:' || protocol === 'http:';
+    } catch {
+        return false;
+    }
+}
+
 const apps = new Elysia()
     .guard({ detail: { hide: true } })
 
     .resolve(({ cookie }) => {
         if (cookie.session && typeof cookie.session.value === 'string') {
-            const user = userDB.getLink('sessions', cookie.session.value);
+            const user = userDB.getSession(cookie.session.value);
             if (user) return { user };
         }
 
@@ -23,6 +32,7 @@ const apps = new Elysia()
 
         if (body.url.length < 12) return status(400, { error: 'app url too short' });
         if (body.url.length > 100) return status(413, { error: 'app url too long' });
+        if (!isHttpURL(body.url)) return status(400, { error: 'invalid app url' });
 
         const id = crypto.randomBytes(8).toString('hex');
         if (appDB.get(id)) return status(500, { error: 'app ID collision, please try again' });
@@ -50,11 +60,7 @@ const apps = new Elysia()
         if (body.url.length > 100) return status(413, { error: 'app url too long' });
         if (body.url.length < 12) return status(400, { error: 'app url too short' });
 
-        try {
-            new URL(body.url);
-        } catch {
-            return status(400, { error: 'invalid app url' });
-        }
+        if (!isHttpURL(body.url)) return status(400, { error: 'invalid app url' });
 
         appDB.update(body.id, { name: body.name, url: body.url });
 
@@ -85,6 +91,9 @@ const apps = new Elysia()
         const app = appDB.get(body.id);
         if (!app) return status(404, { error: 'app not found' });
         if (app.ownerId !== user.id) return status(403, { error: 'you do not own this app' });
+
+        if (body.uris.length > 20) return status(413, { error: 'too many redirect uris' });
+        if (body.uris.some(u => u.length > 200 || !isHttpURL(u))) return status(400, { error: 'invalid redirect uri' });
 
         appDB.update(body.id, { redirectURIs: body.uris });
 
