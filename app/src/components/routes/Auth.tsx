@@ -38,7 +38,7 @@ export default function Auth() {
     const [, navigate] = useLocation();
 
     const [flowStep, setFlowStep] = useState<'username' | 'create' | 'password'>('username');
-    const [hasPasskeys, setHasPasskeys] = useState(false);
+    const [allowCredentials, setAllowCredentials] = useState<{ id: string, type: 'public-key' }[]>([]);
 
     const [error, setError] = useState<string>('');
     const [busy, setBusy] = useState(false);
@@ -52,7 +52,7 @@ export default function Auth() {
     const passwordConfRef = useRef<HTMLInputElement>(null);
 
     const passkeysEnabled = window.props.passkeys.enabled;
-    const showPasskey = passkeysEnabled && (flowStep === 'username' || (flowStep === 'password' && hasPasskeys));
+    const showPasskey = passkeysEnabled && (flowStep === 'username' || (flowStep === 'password' && allowCredentials.length > 0));
 
     const next = () => {
         if (safeTo) location.replace(safeTo);
@@ -69,8 +69,8 @@ export default function Auth() {
                 return;
             }
 
-            if (allowedIds) {
-                res.data.allowCredentials = allowedIds;
+            if (allowedIds && allowedIds.length > 0) {
+                res.data.allowCredentials = allowedIds.map(e => ({ ...e, type: 'public-key' }));
                 res.data.userVerification = 'required';
             }
 
@@ -99,8 +99,9 @@ export default function Auth() {
                 const res = await api.auth.flow.username.post({ username: usernameInput });
 
                 if (res.data) {
-                    setHasPasskeys(res.data.passkeys.length > 0);
+                    setAllowCredentials(res.data.allowCredentials);
                     setFlowStep('password');
+                    if (res.data.allowCredentials.length > 0) doWebAuthn(res.data.allowCredentials, true);
                 } else if (res.error?.status === 404) setFlowStep('create');
                 else setError(errorFrom(res));
             } else {
@@ -141,7 +142,7 @@ export default function Auth() {
                     <CardDescription>
                         {flowStep === 'username' ? (safeTo ? 'login with voauth to continue' : passkeysEnabled ? 'enter your username or tap your passkey' : 'enter your username to continue') :
                             flowStep === 'create' ? 'you don\'t have an account. register one:' :
-                                hasPasskeys && passkeysEnabled ? 'use your passkey or enter your password' : 'enter your password to continue'}
+                                allowCredentials.length > 0 && passkeysEnabled ? 'use your passkey or enter your password' : 'enter your password to continue'}
                     </CardDescription>
                 </CardHeader>
 
@@ -174,7 +175,7 @@ export default function Auth() {
                             <button
                                 type='button'
                                 ref={passkeyRef}
-                                onClick={() => doWebAuthn()}
+                                onClick={() => doWebAuthn(flowStep === 'password' ? allowCredentials : [])}
                                 className='w-full border-2 border-dashed border-border hover:bg-muted/50 outline-none focus:border-muted-foreground py-4 rounded-lg flex items-center justify-center transition-colors duration-150 cursor-pointer'
                             >
                                 <span className='text-sm text-muted-foreground'>tap to use a passkey</span>

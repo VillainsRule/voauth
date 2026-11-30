@@ -1,5 +1,6 @@
 import { Elysia, status, t } from 'elysia';
 
+import passkeyDB from '../db/impl/PasskeyDB';
 import userDB, { SESSION_TTL } from '../db/impl/UserDB';
 
 import Hasher, { passwordError } from '../util/hasher';
@@ -14,6 +15,8 @@ const loginFailures = createLimiter(10, 15 * 60 * 1000);
 
 const tooMany = () => status(429, { error: 'too many attempts, please try again later' });
 
+const publicKey = 'public-key' as const;
+
 const auth = new Elysia({ name: 'auth' })
     .guard({ detail: { hide: true } })
 
@@ -24,7 +27,9 @@ const auth = new Elysia({ name: 'auth' })
         if (body.username.length > 16) return status(413, { error: 'username too long' });
 
         const user = userDB.getLink('username', body.username);
-        if (user) return { passkeys: user.passkeyIds };
+        const allowCredentials = user ? user.passkeyIds.map(e => passkeyDB.get(e)).filter(e => !!e).map(e => e && ({ type: publicKey, id: e.id, transports: e.transports })) : [];
+
+        if (user) return { allowCredentials };
         return status(404, { error: 'user not found' });
     }, { body: t.Object({ username: t.String() }) })
 

@@ -6,13 +6,15 @@ import userDB from '../db/impl/UserDB';
 
 const distDir = path.resolve(import.meta.dirname, '../../../app/dist');
 
+const publicKey = 'public-key' as const;
+
 export const getSSRBody = (sessionValue?: string, uidValue?: string, inputProps?: object): Response => {
     let index = fs.readFileSync(path.join(distDir, 'index.html'), 'utf-8');
 
     const user = userDB.getSession(sessionValue);
 
     const resolvedUser = !user && uidValue && typeof process.env.RP_ID === 'string' && userDB.get(Number(uidValue));
-    const allowCredentials = resolvedUser ? resolvedUser.connectedIds.map(e => passkeyDB.get(e)).filter(e => !!e).map(e => e && ({ id: e.id, transports: e.transports })) : [];
+    const allowCredentials = resolvedUser ? resolvedUser.passkeyIds.map(e => passkeyDB.get(e)).filter(e => !!e).map(e => e && ({ type: publicKey, id: e.id, transports: e.transports })) : [];
 
     const props = {
         user: user ? { id: user.id, username: user.username } : null,
