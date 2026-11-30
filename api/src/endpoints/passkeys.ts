@@ -182,7 +182,7 @@ const passkeys = new Elysia({ name: 'passkeys' })
         return options;
     }, { body: t.Object({ username: t.Optional(t.String()) }) })
 
-    .post('/api/auth/webauthn/login/verify', async ({ body, cookie: { webauthn, session } }) => {
+    .post('/api/auth/webauthn/login/verify', async ({ body, cookie: { webauthn, uid, session } }) => {
         if (!passkeysConfigured) return status(404);
 
         const challenge = webauthn.value;
@@ -234,6 +234,16 @@ const passkeys = new Elysia({ name: 'passkeys' })
         session.sameSite = 'lax';
         session.secure = true;
         session.expires = new Date(Date.now() + SESSION_TTL);
+
+        const expireDate = new Date()
+        expireDate.setDate(expireDate.getDate() + 400)
+
+        uid.value = user.id;
+        uid.httpOnly = true;
+        uid.path = '/';
+        uid.sameSite = 'lax';
+        uid.secure = true;
+        uid.expires = expireDate;
 
         webauthn.value = '';
         webauthn.httpOnly = true;
