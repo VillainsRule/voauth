@@ -33,7 +33,7 @@ export default function UserHeader() {
 
                 <div className='flex flex-col items-center gap-1'>
                     <Button variant='ghost' size='sm' className='h-8 gap-1.5 text-xs text-muted-foreground hover:bg-destructive/10 hover:text-destructive'
-                        onClick={() => api.auth.logout.post().then(() => location.href = '/auth/login')}>
+                        onClick={() => api.auth.logout.post().then(() => location.href = '/auth')}>
                         <LogOut className='size-3.5' />
                         logout
                     </Button>

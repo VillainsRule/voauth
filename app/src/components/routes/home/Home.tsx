@@ -62,7 +62,7 @@ export default function Home() {
 
     useEffect(() => {
         if (window.props.user) fetchData();
-        else navigate('/auth/login');
+        else navigate('/auth');
     }, []);
 
     if (!window.props.user) return <>redirecting...</>;

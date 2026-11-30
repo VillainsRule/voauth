@@ -33,7 +33,7 @@ export default function App() {
 
     useEffect(() => {
         if (window.props.user) fetchApp();
-        else navigate('/auth/login');
+        else navigate('/auth');
     }, []);
 
     const [copied, setCopied] = useState<string>('');
