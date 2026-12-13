@@ -7,6 +7,8 @@ import userDB from '../db/impl/UserDB.js';
 
 import { getSSRBody } from '../util/ssr.js';
 
+import type { DBApp, DBUser } from '../../../types';
+
 const codeStore = new Map<string, { user: string, clientId: string, redirectURI: string, expiresAt: number }>();
 
 const redirectURIMatches = (registered: string, incoming: string): boolean => {
@@ -20,6 +22,15 @@ const redirectURIMatches = (registered: string, incoming: string): boolean => {
     } catch {
         return false;
     }
+}
+
+const canSignIn = (app: DBApp, userId: number): boolean => app.access !== 'list' || app.ownerId === userId || !!app.allowedUsers?.includes(userId);
+
+const connect = (user: DBUser, app: DBApp): void => {
+    if (user.connectedIds.includes(app.id)) return;
+
+    userDB.update(user.id, { connectedIds: [...user.connectedIds, app.id] });
+    if (app.installs !== undefined) appDB.update(app.id, { installs: app.installs + 1 });
 }
 
 const oauth = new Elysia({ name: 'oauth' })
@@ -40,6 +51,7 @@ const oauth = new Elysia({ name: 'oauth' })
 
         const user = userDB.getSession(session);
         if (!user) return new Response(null, { status: 302, headers: { Location: loginLink } });
+        if (!canSignIn(app, user.id)) return getSSRBody(cookie.session?.value, cookie.uid?.value, { oauth: { error: `this app only lets in specific people, and @${user.username} isn't one of them :(` } });
 
         if (!user.connectedIds.includes(client_id)) {
             try {
@@ -76,8 +88,9 @@ const oauth = new Elysia({ name: 'oauth' })
 
         const user = userDB.getSession(session);
         if (!user) return { error: 'invalid session' };
+        if (!canSignIn(app, user.id)) return { error: 'you are not allowed to use this app' };
 
-        userDB.update(user.id, { connectedIds: Array.from(new Set([...user.connectedIds, app.id])) });
+        connect(user, app);
 
         return { success: true };
     }, { body: t.Object({ appId: t.String() }), cookie: t.Cookie({ session: t.String() }), detail: { hide: true } })
@@ -103,10 +116,11 @@ const oauth = new Elysia({ name: 'oauth' })
 
         const user = userDB.getSession(codeInfo.user);
         if (!user) return { error: 'user does not exist in database' };
+        if (!canSignIn(app, user.id)) return { error: 'user is not allowed to use this app' };
 
-        userDB.update(user.id, { connectedIds: Array.from(new Set([...user.connectedIds, app.id])) });
+        connect(user, app);
 
-        return { success: true, user: { id: user.id, username: user.username } };
+        return { success: true, user: { id: user.id, username: user.username }, access: app.access ?? 'anyone' };
     }, { body: t.Object({ appId: t.String(), appSecret: t.String(), code: t.String(), redirectURI: t.Optional(t.String()) }), detail: { hide: true } })
 
 export default oauth;

@@ -4,6 +4,8 @@ import path from 'node:path';
 import passkeyDB from '../db/impl/PasskeyDB';
 import userDB from '../db/impl/UserDB';
 
+import { readUID } from './uid';
+
 const distDir = path.resolve(import.meta.dirname, '../../../app/dist');
 
 const publicKey = 'public-key' as const;
@@ -13,7 +15,8 @@ export const getSSRBody = (sessionValue?: string, uidValue?: string, inputProps?
 
     const user = userDB.getSession(sessionValue);
 
-    const resolvedUser = !user && uidValue && typeof process.env.RP_ID === 'string' && userDB.get(Number(uidValue));
+    const uid = readUID(uidValue);
+    const resolvedUser = !user && uid !== undefined && typeof process.env.RP_ID === 'string' && userDB.get(uid);
     const allowCredentials = resolvedUser ? resolvedUser.passkeyIds.map(e => passkeyDB.get(e)).filter(e => !!e).map(e => e && ({ type: publicKey, id: e.id, transports: e.transports })) : [];
 
     const props = {

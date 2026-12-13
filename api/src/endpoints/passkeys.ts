@@ -15,6 +15,7 @@ import passkeyDB from '../db/impl/PasskeyDB';
 import userDB, { SESSION_TTL } from '../db/impl/UserDB';
 
 import { clientIP, createLimiter } from '../util/ratelimit';
+import { signUID } from '../util/uid';
 
 const currentRegistrations: Record<number, { name: string, value: string, expiry: number }> = {};
 
@@ -100,6 +101,8 @@ const passkeys = new Elysia({ name: 'passkeys' })
             return status(400, { error: 'could not verify registration' });
         }
 
+        if (passkeyDB.has(verification.registrationInfo.credential.id)) return status(400, { error: 'this passkey is already registered' });
+
         passkeyDB.add({
             userId: user.id,
             webAuthnUserID: Buffer.from(user.id.toString()).toString('base64'),
@@ -161,7 +164,7 @@ const passkeys = new Elysia({ name: 'passkeys' })
         if (loginLimiter.hit(clientIP(request, server))) return status(429, { error: 'too many attempts, please try again later' });
 
         const resolvedUser = body.username && userDB.getLink('username', body.username);
-        const allowCredentials = resolvedUser ? resolvedUser.connectedIds.map(e => passkeyDB.get(e)).filter(e => !!e).map(e => e && ({ id: e.id, transports: e.transports })) : [];
+        const allowCredentials = resolvedUser ? resolvedUser.passkeyIds.map(e => passkeyDB.get(e)).filter(e => !!e).map(e => e && ({ id: e.id, transports: e.transports })) : [];
 
         const options = await generateAuthenticationOptions({
             rpID: process.env.RP_ID!,
@@ -238,7 +241,7 @@ const passkeys = new Elysia({ name: 'passkeys' })
         const expireDate = new Date()
         expireDate.setDate(expireDate.getDate() + 400)
 
-        uid.value = user.id;
+        uid.value = signUID(user.id);
         uid.httpOnly = true;
         uid.path = '/';
         uid.sameSite = 'lax';

@@ -123,6 +123,32 @@
     body {
         @apply bg-background text-foreground;
     }
+
+    .dark {
+        color-scheme: dark;
+    }
+
+    * {
+        scrollbar-width: thin;
+        scrollbar-color: var(--input) transparent;
+    }
+
+    @supports not (scrollbar-color: auto) {
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+
+        ::-webkit-scrollbar-track,
+        ::-webkit-scrollbar-corner {
+            background: transparent;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: var(--input);
+            border-radius: 9999px;
+        }
+    }
 }
 
 @theme {

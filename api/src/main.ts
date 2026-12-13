@@ -1,4 +1,4 @@
-import Elysia, { t } from 'elysia';
+import Elysia, { status, t } from 'elysia';
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -28,6 +28,11 @@ for (const a of assets) files.get(`/a/${a}`, () => new Response(
 ));
 
 const app = new Elysia({ serve: { maxRequestBodySize: 1024 * 1024 * 0.05 } })
+    .onRequest(({ request }) => {
+        const type = request.headers.get('content-type');
+        if (type && !type.startsWith('application/json')) return status(415, { error: 'requests must be JSON' });
+        return undefined;
+    })
     .get('/', ({ cookie }) => {
         const user = userDB.getSession(cookie.session?.value);
         return user ? Response.redirect('/home') : getSSRBody(cookie.session?.value, cookie.uid?.value);

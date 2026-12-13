@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { useLocation } from 'wouter-preact'
 
 import { startAuthentication, type PublicKeyCredentialDescriptorJSON } from '@simplewebauthn/browser'
 
@@ -35,8 +34,6 @@ const Or = () => (
 )
 
 export default function Auth() {
-    const [, navigate] = useLocation();
-
     const [flowStep, setFlowStep] = useState<'username' | 'create' | 'password'>('username');
     const [allowCredentials, setAllowCredentials] = useState<{ id: string, type: 'public-key' }[]>([]);
 
@@ -123,7 +120,7 @@ export default function Auth() {
 
         if (window.props.user) {
             if (safeTo) location.replace(safeTo);
-            else navigate('/home', { replace: true });
+            else location.replace('/home');
         } else if (passkeysEnabled && allowCredentials.length > 0) doWebAuthn(allowCredentials, true);
     }, []);
 

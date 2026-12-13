@@ -44,10 +44,15 @@ export interface DBApp {
     secret: string;
     redirectURIs: string[];
     ownerId: number;
+    icon?: string;
+    access?: 'anyone' | 'list';
+    allowedUsers?: number[];
+    installs?: number;
 }
 
 export interface PublicApp {
     id: string;
     name: string;
     url: string;
+    icon?: string;
 }

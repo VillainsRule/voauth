@@ -22,7 +22,7 @@ const home = new Elysia({ name: 'home' })
             }
         });
 
-        const apps = appDB.getLinks('ownerId', user.id).map(a => ({ id: a.id, name: a.name, url: a.url }));
+        const apps = appDB.getLinks('ownerId', user.id).map(a => ({ id: a.id, name: a.name, url: a.url, icon: a.icon }));
 
         return { apps, passkeys };
     }, { cookie: t.Cookie({ session: t.String() }) })

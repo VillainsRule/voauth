@@ -5,6 +5,7 @@ import userDB, { SESSION_TTL } from '../db/impl/UserDB';
 
 import Hasher, { passwordError } from '../util/hasher';
 import { clientIP, createLimiter } from '../util/ratelimit';
+import { signUID } from '../util/uid';
 
 const passkeysConfigured = typeof process.env.RP_ID === 'string';
 
@@ -16,6 +17,8 @@ const loginFailures = createLimiter(10, 15 * 60 * 1000);
 const tooMany = () => status(429, { error: 'too many attempts, please try again later' });
 
 const publicKey = 'public-key' as const;
+
+const isValidUsername = (username: string): boolean => /^[a-z0-9_]+$/.test(username) && username !== '__proto__';
 
 const auth = new Elysia({ name: 'auth' })
     .guard({ detail: { hide: true } })
@@ -30,6 +33,7 @@ const auth = new Elysia({ name: 'auth' })
         const allowCredentials = user ? user.passkeyIds.map(e => passkeyDB.get(e)).filter(e => !!e).map(e => e && ({ type: publicKey, id: e.id, transports: e.transports })) : [];
 
         if (user) return { allowCredentials };
+        if (!isValidUsername(body.username)) return status(400, { error: 'usernames can only use lowercase letters, numbers, and underscores' });
         return status(404, { error: 'user not found' });
     }, { body: t.Object({ username: t.String() }) })
 
@@ -45,6 +49,7 @@ const auth = new Elysia({ name: 'auth' })
 
         if (body.username.length < 2) return status(400, { error: 'username too short' });
         if (body.username.length > 16) return status(413, { error: 'username too long' });
+        if (!isValidUsername(body.username)) return status(400, { error: 'usernames can only use lowercase letters, numbers, and underscores' });
 
         if (joinLimiter.hit(ip)) return tooMany();
 
@@ -94,7 +99,7 @@ const auth = new Elysia({ name: 'auth' })
             const expireDate = new Date()
             expireDate.setDate(expireDate.getDate() + 400)
 
-            uid.value = user.id;
+            uid.value = signUID(user.id);
             uid.httpOnly = true;
             uid.path = '/';
             uid.sameSite = 'lax';
