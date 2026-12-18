@@ -38,7 +38,8 @@ const Shell = ({ appNav, children }: ShellProps) => {
     ] : [
         { href: '/home', label: 'home', active: location === '/home' },
         { href: '/apps', label: 'applications', active: location === '/apps' },
-        { href: '/account', label: 'account', active: location === '/account' }
+        { href: '/account', label: 'account', active: location === '/account' },
+        { href: '/code', label: 'login code', active: location === '/code' }
     ];
 
     return (

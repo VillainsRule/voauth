@@ -25,7 +25,18 @@ const safeTo = (() => {
     }
 })();
 
-const Or = () => (
+const oauthRequest = (() => {
+    if (!safeTo) return undefined;
+
+    const { pathname, searchParams } = new URL(safeTo);
+    const clientId = searchParams.get('client_id');
+    const redirectURI = searchParams.get('redirect_uri');
+    if (pathname !== '/oauth/v1' || !clientId || !redirectURI) return undefined;
+
+    return { clientId, redirectURI, state: searchParams.get('state') ?? undefined };
+})();
+
+const Or =() => (
     <div className='relative flex items-center gap-3'>
         <div className='flex-1 h-px bg-border' />
         <span className='text-xs text-muted-foreground'>or</span>
@@ -102,9 +113,12 @@ export default function Auth() {
                 } else if (res.error?.status === 404) setFlowStep('create');
                 else setError(errorFrom(res));
             } else {
-                const res = await api.auth.flow[flowStep].post({ username: usernameInput, password: passwordInput });
+                const res = flowStep === 'create' ?
+                    await api.auth.flow.create.post({ username: usernameInput, password: passwordInput }) :
+                    await api.auth.flow.password.post({ username: usernameInput, password: passwordInput, oauth: oauthRequest });
 
-                if (res.data && 'user' in res.data) next();
+                if (res.data && 'redirect' in res.data) location.replace(res.data.redirect);
+                else if (res.data && 'user' in res.data) next();
                 else setError(errorFrom(res));
             }
         } catch (err) {
@@ -139,7 +153,7 @@ export default function Auth() {
                     <CardDescription>
                         {flowStep === 'username' ? (safeTo ? 'login with voauth to continue' : passkeysEnabled ? 'enter your username or tap your passkey' : 'enter your username to continue') :
                             flowStep === 'create' ? 'you don\'t have an account. register one:' :
-                                allowCredentials.length > 0 && passkeysEnabled ? 'use your passkey or enter your password' : 'enter your password to continue'}
+                                allowCredentials.length > 0 && passkeysEnabled ? `use your passkey${oauthRequest ? ', password, or login code' : ' or enter your password'}` : oauthRequest ? 'enter your password or login code' : 'enter your password to continue'}
                     </CardDescription>
                 </CardHeader>
 
@@ -184,7 +198,7 @@ export default function Auth() {
                         {flowStep !== 'username' && <>
                             <Input
                                 key={flowStep}
-                                placeholder='password'
+                                placeholder={flowStep === 'password' && oauthRequest ? 'password or login code' : 'password'}
                                 type='password'
                                 ref={passwordRef}
                                 value={passwordInput}

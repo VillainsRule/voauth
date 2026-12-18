@@ -4,8 +4,11 @@ import passkeyDB from '../db/impl/PasskeyDB';
 import userDB, { SESSION_TTL } from '../db/impl/UserDB';
 
 import Hasher, { passwordError } from '../util/hasher';
+import { clearLoginCode, consumeLoginCode, createLoginCode, LOGIN_CODE_TTL } from '../util/loginCode';
 import { clientIP, createLimiter } from '../util/ratelimit';
 import { signUID } from '../util/uid';
+
+import { requestConsent } from './oauth';
 
 const passkeysConfigured = typeof process.env.RP_ID === 'string';
 
@@ -84,6 +87,11 @@ const auth = new Elysia({ name: 'auth' })
 
             if (loginFailures.blocked(ip)) return tooMany();
 
+            if (body.oauth && consumeLoginCode(user.id, body.password)) {
+                const result = requestConsent(user.id, body.oauth);
+                return 'error' in result ? status(400, result) : result;
+            }
+
             if (!Hasher.matches(body.password, user.password)) {
                 loginFailures.hit(ip);
                 return status(401, { error: 'incorrect password' });
@@ -111,9 +119,9 @@ const auth = new Elysia({ name: 'auth' })
             console.error(error);
             return status(500, {});
         }
-    }, { body: t.Object({ username: t.String(), password: t.String() }) })
+    }, { body: t.Object({ username: t.String(), password: t.String(), oauth: t.Optional(t.Object({ clientId: t.String(), redirectURI: t.String(), state: t.Optional(t.String()) })) }) })
 
-    .post('/api/auth/password', async ({ body, cookie: { session } }) => {
+    .post('/api/auth/password',async ({ body, cookie: { session } }) => {
         const user = userDB.getSession(session.value);
         if (!user) return status(401, { error: 'not logged in' });
 
@@ -121,9 +129,17 @@ const auth = new Elysia({ name: 'auth' })
         if (pwError) return status(400, { error: pwError });
 
         userDB.update(user.id, { password: Hasher.encode(body.password), sessions: [session.value] });
+        clearLoginCode(user.id);
 
         return {};
     }, { body: t.Object({ password: t.String() }), cookie: t.Cookie({ session: t.String() }) })
+
+    .post('/api/auth/code', async ({ cookie: { session } }) => {
+        const user = userDB.getSession(session.value);
+        if (!user) return status(401, { error: 'not logged in' });
+
+        return { code: createLoginCode(user.id), expiresIn: LOGIN_CODE_TTL };
+    }, { cookie: t.Cookie({ session: t.String() }) })
 
     .post('/api/auth/logout', async ({ cookie: { session, uid } }) => {
         const user = userDB.getSession(session.value);

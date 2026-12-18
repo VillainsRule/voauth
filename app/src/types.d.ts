@@ -25,6 +25,9 @@ declare global {
 
                 loginLink: string;
                 redirectHost: string;
+
+                ticket?: string;
+                username?: string;
             }
         };
     }

@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 
-import Elysia, { t } from 'elysia';
+import Elysia, { status, t } from 'elysia';
 
 import appDB from '../db/impl/AppDB.js';
 import userDB from '../db/impl/UserDB.js';
@@ -9,7 +9,7 @@ import { getSSRBody } from '../util/ssr.js';
 
 import type { DBApp, DBUser } from '../../../types';
 
-const codeStore = new Map<string, { user: string, clientId: string, redirectURI: string, expiresAt: number }>();
+const codeStore = new Map<string, { getUser: () => DBUser | undefined, clientId: string, redirectURI: string, expiresAt: number }>();
 
 const redirectURIMatches = (registered: string, incoming: string): boolean => {
     try {
@@ -33,14 +33,65 @@ const connect = (user: DBUser, app: DBApp): void => {
     if (app.installs !== undefined) appDB.update(app.id, { installs: app.installs + 1 });
 }
 
+const issueRedirect = (getUser: () => DBUser | undefined, clientId: string, redirectURI: string, state?: string): string => {
+    const now = Date.now();
+    for (const [c, info] of codeStore) if (info.expiresAt < now) codeStore.delete(c);
+
+    const code = crypto.randomBytes(16).toString('hex');
+    codeStore.set(code, { getUser, clientId, redirectURI, expiresAt: now + 5 * 60 * 1000 });
+
+    const redirectURL = new URL(redirectURI);
+    redirectURL.searchParams.set('code', code);
+    if (state) redirectURL.searchParams.set('state', state);
+
+    return redirectURL.toString();
+}
+
+type OAuthTarget = { clientId: string, redirectURI: string, state?: string | undefined };
+
+const consentStore = new Map<string, OAuthTarget & { userId: number, expiresAt: number }>();
+
+const loginLinkFor = ({ clientId, redirectURI, state }: OAuthTarget): string => {
+    const returnParams = new URLSearchParams({ client_id: clientId, redirect_uri: redirectURI });
+    if (state) returnParams.set('state', state);
+    return `/auth?${new URLSearchParams({ to: `/oauth/v1?${returnParams}` })}`;
+}
+
+const findTargetApp = (userId: number, { clientId, redirectURI }: OAuthTarget): DBApp | { error: string } => {
+    const app = appDB.get(clientId);
+    if (!app || !app.redirectURIs.some(uri => redirectURIMatches(uri, redirectURI))) return { error: 'invalid client_id or redirect_uri' };
+    if (!canSignIn(app, userId)) return { error: 'this app only lets in specific people' };
+    return app;
+}
+
+export const requestConsent = (userId: number, target: OAuthTarget) => {
+    const app = findTargetApp(userId, target);
+    if ('error' in app) return app;
+
+    const now = Date.now();
+    for (const [t, info] of consentStore) if (info.expiresAt < now) consentStore.delete(t);
+
+    const ticket = crypto.randomBytes(16).toString('hex');
+    consentStore.set(ticket, { ...target, userId, expiresAt: now + 60 * 1000 });
+
+    return { redirect: `/oauth/v1?${new URLSearchParams({ ticket })}` };
+}
+
 const oauth = new Elysia({ name: 'oauth' })
     .get('/oauth/v1', async ({ cookie, query }) => {
-        const { client_id, redirect_uri, state } = query;
+        const { client_id, redirect_uri, state, ticket } = query;
+
+        if (ticket) {
+            const info = consentStore.get(ticket);
+            const app = info && info.expiresAt > Date.now() ? findTargetApp(info.userId, info) : { error: 'this request expired, please start again with a new code' };
+            if (!info || 'error' in app) return getSSRBody(cookie.session?.value, cookie.uid?.value, { oauth: app });
+
+            return getSSRBody(cookie.session?.value, cookie.uid?.value, { oauth: { app: { id: app.id, name: app.name, url: app.url, owner: userDB.get(app.ownerId)?.username }, loginLink: loginLinkFor(info), redirectHost: new URL(info.redirectURI).origin, ticket, username: userDB.get(info.userId)?.username } });
+        }
+
         if (!client_id || !redirect_uri) return getSSRBody(cookie.session?.value, cookie.uid?.value, { oauth: { error: 'missing client_id or redirect_uri' } });
 
-        const returnParams = new URLSearchParams({ client_id, redirect_uri });
-        if (state) returnParams.set('state', state);
-        const loginLink = `/auth?${new URLSearchParams({ to: `/oauth/v1?${returnParams}` })}`;
+        const loginLink = loginLinkFor({ clientId: client_id, redirectURI: redirect_uri, state });
 
         const session = cookie.session?.value;
         if (!session) return new Response(null, { status: 302, headers: { Location: loginLink } });
@@ -63,21 +114,11 @@ const oauth = new Elysia({ name: 'oauth' })
             }
         }
 
-        const now = Date.now();
-        for (const [c, info] of codeStore) if (info.expiresAt < now) codeStore.delete(c);
-
-        const code = crypto.randomBytes(16).toString('hex');
-        codeStore.set(code, { user: session, clientId: client_id, redirectURI: redirect_uri, expiresAt: now + 5 * 60 * 1000 });
-
-        const redirectURL = new URL(redirect_uri);
-        redirectURL.searchParams.set('code', code);
-        if (state) redirectURL.searchParams.set('state', state);
-
         return new Response(null, {
             status: 302,
-            headers: { Location: redirectURL.toString() }
+            headers: { Location: issueRedirect(() => userDB.getSession(session), client_id, redirect_uri, state) }
         });
-    }, { query: t.Object({ client_id: t.Optional(t.String()), redirect_uri: t.Optional(t.String()), state: t.Optional(t.String()) }), cookie: t.Cookie({ session: t.Optional(t.String()), uid: t.Optional(t.String()) }) })
+    }, { query: t.Object({ client_id: t.Optional(t.String()), redirect_uri: t.Optional(t.String()), state: t.Optional(t.String()), ticket: t.Optional(t.String()) }), cookie: t.Cookie({ session: t.Optional(t.String()), uid: t.Optional(t.String()) }) })
 
     .post('/api/v1/oauth/authorize', ({ body, cookie }) => {
         const session = cookie.session?.value;
@@ -94,6 +135,17 @@ const oauth = new Elysia({ name: 'oauth' })
 
         return { success: true };
     }, { body: t.Object({ appId: t.String() }), cookie: t.Cookie({ session: t.String() }), detail: { hide: true } })
+
+    .post('/api/v1/oauth/consent', ({ body }) => {
+        const info = consentStore.get(body.ticket);
+        consentStore.delete(body.ticket);
+        if (!info || info.expiresAt < Date.now()) return status(400, { error: 'this request expired, please start again with a new code' });
+
+        const app = findTargetApp(info.userId, info);
+        if ('error' in app) return status(400, app);
+
+        return { redirect: issueRedirect(() => userDB.get(info.userId), info.clientId, info.redirectURI, info.state) };
+    }, { body: t.Object({ ticket: t.String() }), detail: { hide: true } })
 
     .post('/api/v1/oauth/validate', ({ body }) => {
         const app = appDB.get(body.appId);
@@ -114,7 +166,7 @@ const oauth = new Elysia({ name: 'oauth' })
 
         if (typeof body.redirectURI === 'string' && body.redirectURI !== codeInfo.redirectURI) return { error: 'redirect_uri does not match the one this code was issued for' };
 
-        const user = userDB.getSession(codeInfo.user);
+        const user = codeInfo.getUser();
         if (!user) return { error: 'user does not exist in database' };
         if (!canSignIn(app, user.id)) return { error: 'user is not allowed to use this app' };
 

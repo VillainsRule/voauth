@@ -15,6 +15,7 @@ const Home = lazy(() => import('./components/routes/Home.tsx'))
 const Users = lazy(() => import('./components/routes/apps/[id]/Users.tsx'))
 const Docs = lazy(() => import('./components/routes/apps/[id]/Docs.tsx'))
 const Account = lazy(() => import('./components/routes/Account.tsx'))
+const LoginCode = lazy(() => import('./components/routes/LoginCode.tsx'))
 const Apps = lazy(() => import('./components/routes/apps/Apps.tsx'))
 const App = lazy(() => import('./components/routes/apps/[id]/App.tsx'))
 const OAuth2 = lazy(() => import('./components/routes/apps/[id]/OAuth2.tsx'))
@@ -31,6 +32,7 @@ render(<TooltipProvider>
             <Route path='/home' component={Home} />
             <Route path='/account' component={Account} />
             <Route path='/apps' component={Apps} />
+            <Route path='/code' component={LoginCode} />
 
             <Route path='/apps/:id'>{(params) => <App key={params.id} />}</Route>
             <Route path='/apps/:id/oauth2'>{(params) => <OAuth2 key={params.id} />}</Route>

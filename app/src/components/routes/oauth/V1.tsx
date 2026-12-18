@@ -3,7 +3,7 @@ import { Card, CardContent, CardFooter, CardHeader } from '@/components/ui/card.
 
 import { Link2, User } from 'lucide-react';
 
-import api from '@/lib/eden.ts';
+import api, { errorFrom } from '@/lib/eden.ts';
 
 export default function V1() {
     if (window.props.oauth.error) return (
@@ -23,8 +23,9 @@ export default function V1() {
                 <CardHeader className='pb-px text-center gap-0'>
                     <p className='text-2xl font-semibold tracking-tight'>{window.props.oauth.app.name}</p>
                     <p className='text-md text-muted-foreground'>would like to sign in with voauth</p>
-                    <p className='text-xs text-muted-foreground mt-1'>signed in as @{window.props.user.username} - <span className='underline cursor-pointer' onClick={() => {
-                        api.auth.logout.post().then(() => (location.href = window.props.oauth.loginLink!));
+                    <p className='text-xs text-muted-foreground mt-1'>signed in as @{window.props.oauth.username ?? window.props.user.username} - <span className='underline cursor-pointer' onClick={() => {
+                        if (window.props.oauth.ticket) location.href = window.props.oauth.loginLink;
+                        else api.auth.logout.post().then(() => (location.href = window.props.oauth.loginLink!));
                     }}>not you?</span></p>
                 </CardHeader>
 
@@ -43,10 +44,18 @@ export default function V1() {
                 </CardContent>
 
                 <CardFooter className='px-4'>
-                    <Button className='w-full' onClick={() => api.v1.oauth.authorize.post({ appId: window.props.oauth.app!.id }).then((res) => {
-                        if (res.data) location.reload();
-                        else alert('failed to authorize app :(');
-                    })}>authorize</Button>
+                    <Button className='w-full' onClick={() => {
+                        const { ticket, app } = window.props.oauth;
+
+                        if (ticket) api.v1.oauth.consent.post({ ticket }).then((res) => {
+                            if (res.data) location.replace(res.data.redirect);
+                            else alert(errorFrom(res));
+                        });
+                        else api.v1.oauth.authorize.post({ appId: app!.id }).then((res) => {
+                            if (res.data) location.reload();
+                            else alert('failed to authorize app :(');
+                        });
+                    }}>authorize</Button>
                 </CardFooter>
             </Card>
         </div>
