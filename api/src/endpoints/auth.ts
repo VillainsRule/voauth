@@ -121,7 +121,7 @@ const auth = new Elysia({ name: 'auth' })
         }
     }, { body: t.Object({ username: t.String(), password: t.String(), oauth: t.Optional(t.Object({ clientId: t.String(), redirectURI: t.String(), state: t.Optional(t.String()) })) }) })
 
-    .post('/api/auth/password',async ({ body, cookie: { session } }) => {
+    .post('/api/auth/password', async ({ body, cookie: { session } }) => {
         const user = userDB.getSession(session.value);
         if (!user) return status(401, { error: 'not logged in' });
 
