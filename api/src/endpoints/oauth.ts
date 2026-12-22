@@ -24,7 +24,7 @@ const redirectURIMatches = (registered: string, incoming: string): boolean => {
     }
 }
 
-const canSignIn = (app: DBApp, userId: number): boolean => app.access !== 'list' || app.ownerId === userId || !!app.allowedUsers?.includes(userId);
+export const canSignIn = (app: DBApp, userId: number): boolean => app.access !== 'list' || app.ownerId === userId || !!app.allowedUsers?.includes(userId);
 
 const connect = (user: DBUser, app: DBApp): void => {
     if (user.connectedIds.includes(app.id)) return;

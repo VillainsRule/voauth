@@ -5,6 +5,7 @@ import Elysia, { status, t } from 'elysia';
 import appDB from '../db/impl/AppDB.js';
 import userDB from '../db/impl/UserDB.js';
 
+import { keyVersionOf, MAX_VERSION, signingKeysFor } from '../util/apiKey.js';
 import { createLimiter } from '../util/ratelimit.js';
 
 const addUserLimiter = createLimiter(20, 60 * 1000);
@@ -125,6 +126,26 @@ const apps = new Elysia()
         appDB.update(body.id, { secret });
 
         return { secret };
+    }, { body: t.Object({ id: t.String() }) })
+
+    .post('/api/v1/apps/keys', ({ body, user }) => {
+        const app = appDB.get(body.id);
+        if (!app) return status(404, { error: 'app not found' });
+        if (app.ownerId !== user.id) return status(403, { error: 'you do not own this app' });
+
+        return { keys: signingKeysFor(app) };
+    }, { body: t.Object({ id: t.String() }) })
+
+    .post('/api/v1/apps/keys/rotate', ({ body, user }) => {
+        const app = appDB.get(body.id);
+        if (!app) return status(404, { error: 'app not found' });
+        if (app.ownerId !== user.id) return status(403, { error: 'you do not own this app' });
+
+        if (keyVersionOf(app) >= MAX_VERSION) return status(400, { error: 'signing key limit reached' });
+
+        appDB.update(body.id, { keyVersion: keyVersionOf(app) + 1 });
+
+        return { keys: signingKeysFor(appDB.get(body.id)!) };
     }, { body: t.Object({ id: t.String() }) })
 
     .post('/api/v1/apps/access', ({ body, user }) => {

@@ -16,7 +16,7 @@ import { Fragment, type ComponentChildren } from 'preact';
 import type { PublicApp } from '../../../types/index';
 
 interface ShellProps {
-    appNav?: { id: string, name: string, icon: string, apps: PublicApp[], active: 'general' | 'oauth2' | 'users' | 'docs' };
+    appNav?: { id: string, name: string, icon: string, apps: PublicApp[], active: 'general' | 'oauth2' | 'users' | 'keys' | 'docs' };
     children: ComponentChildren;
 }
 
@@ -33,11 +33,13 @@ const Shell = ({ appNav, children }: ShellProps) => {
     const items = appNav ? [
         { href: `/apps/${appNav.id}`, label: 'general', active: appNav.active === 'general' },
         { href: `/apps/${appNav.id}/oauth2`, label: 'oauth2', active: appNav.active === 'oauth2' },
+        { href: `/apps/${appNav.id}/keys`, label: 'api keys', active: appNav.active === 'keys' },
         { href: `/apps/${appNav.id}/users`, label: 'users', active: appNav.active === 'users' },
         { href: `/apps/${appNav.id}/docs`, label: 'docs', active: appNav.active === 'docs' }
     ] : [
         { href: '/home', label: 'home', active: location === '/home' },
         { href: '/apps', label: 'applications', active: location === '/apps' },
+        { href: '/keys', label: 'api keys', active: location === '/keys' },
         { href: '/account', label: 'account', active: location === '/account' },
         { href: '/code', label: 'login code', active: location === '/code' }
     ];

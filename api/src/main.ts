@@ -8,6 +8,7 @@ import mime from 'mime/lite';
 import apps from './endpoints/apps';
 import auth from './endpoints/auth';
 import home from './endpoints/home.js';
+import keys from './endpoints/keys.js';
 import oauth from './endpoints/oauth.js';
 import passkeys from './endpoints/passkeys';
 
@@ -50,6 +51,7 @@ const app = new Elysia({ serve: { maxRequestBodySize: 1024 * 1024 * 0.05 } })
     .use(apps)
     .use(auth)
     .use(home)
+    .use(keys)
     .use(oauth)
     .use(passkeys)
     .listen(4466, () => console.log(`voauth -> ${process.env.RP_ID !== 'localhost' ? `https://${process.env.RP_ID}` : 'http://localhost:4466'}`));

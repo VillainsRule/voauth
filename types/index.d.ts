@@ -48,6 +48,19 @@ export interface DBApp {
     access?: 'anyone' | 'list';
     allowedUsers?: number[];
     installs?: number;
+    keyVersion?: number;
+}
+
+export interface DBAPIKey {
+    id: string;
+    userId: number;
+    appId: string;
+    serial: number;
+    last4: string;
+    name: string;
+    createdAt: number;
+    expiresAt: number;
+    revokedAt?: number;
 }
 
 export interface PublicApp {
