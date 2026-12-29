@@ -55,9 +55,10 @@ export class shadd {
      * alerts with a simple message and an OK button
      * @param title the alert title
      * @param body the alert body
+     * @param onCancel callback on OK/close
      */
-    static alert(title: string, body: string): void {
-        _setState?.({ ...defaultState, open: true, type: 'alert', title, body });
+    static alert(title: string, body: string, onCancel?: () => void): void {
+        _setState?.({ ...defaultState, open: true, type: 'alert', title, body, onCancel: onCancel ?? null });
     }
 
     /**
@@ -255,7 +256,7 @@ export function ShaddProvider() {
                 {state.error && <div className='text-sm text-red-500 mb-1'>{state.error}</div>}
 
                 <DialogFooter className={hasInput ? 'gap-3 pt-1' : 'gap-3'}>
-                    {state.type === 'alert' && <Button onClick={close}>OK</Button>}
+                    {state.type === 'alert' && <Button onClick={handleCancel}>OK</Button>}
 
                     {state.type === 'confirm' && <>
                         <Button variant='outline' onClick={handleCancel}>Cancel</Button>

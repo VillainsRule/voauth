@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import { useParams } from 'wouter-preact';
+import { navigate } from 'wouter-preact/use-browser-location';
 
 import { isURL, useHomeData } from '@/lib/account.ts';
 import api, { errorFrom } from '@/lib/eden.ts';
@@ -42,7 +43,7 @@ const useApp = () => {
             setInstalls(res.data.installs);
             setUsers(res.data.users);
             setLoaded(true);
-        } else shadd.alert('failed to fetch app :(', errorFrom(res));
+        } else shadd.alert('failed to fetch app :(', errorFrom(res), res.error?.status === 404 ? () => navigate('/apps', { replace: true }) : undefined);
     });
 
     useEffect(() => {

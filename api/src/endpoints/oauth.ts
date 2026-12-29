@@ -118,7 +118,7 @@ const oauth = new Elysia({ name: 'oauth' })
             status: 302,
             headers: { Location: issueRedirect(() => userDB.getSession(session), client_id, redirect_uri, state) }
         });
-    }, { query: t.Object({ client_id: t.Optional(t.String()), redirect_uri: t.Optional(t.String()), state: t.Optional(t.String()), ticket: t.Optional(t.String()) }), cookie: t.Cookie({ session: t.Optional(t.String()), uid: t.Optional(t.String()) }) })
+    }, { query: t.Object({ client_id: t.Optional(t.String()), redirect_uri: t.Optional(t.String()), state: t.Optional(t.String()), ticket: t.Optional(t.String()) }), cookie: t.Cookie({ session: t.Optional(t.String()), uid: t.Optional(t.String()) }), detail: {} })
 
     .post('/api/v1/oauth/authorize', ({ body, cookie }) => {
         const session = cookie.session?.value;
@@ -173,6 +173,36 @@ const oauth = new Elysia({ name: 'oauth' })
         connect(user, app);
 
         return { success: true, user: { id: user.id, username: user.username }, access: app.access ?? 'anyone' };
-    }, { body: t.Object({ appId: t.String(), appSecret: t.String(), code: t.String(), redirectURI: t.Optional(t.String()) }), detail: { hide: true } })
+    }, { body: t.Object({
+        appId: t.String({ description: 'this app\'s id', examples: ['CLIENT_ID'] }),
+        appSecret: t.String({ description: 'the special key (from the oauth2 page) that authenticates your server with voauth', examples: ['CLIENT_SECRET'] }),
+        code: t.String({ description: 'the code from the redirect', examples: ['abc123'] }),
+        redirectURI: t.Optional(t.String({ description: 'the redirect_uri you sent the user with', examples: ['REDIRECT_URI'] }))
+    }), detail: {
+        summary: 'exchange it',
+        description: 'this request should ALWAYS be sent from your server',
+        responses: {
+            200: {
+                description: '**you\'re done:** note that errors at this endpoint are 200 with an error field in the body...ALWAYS parse the response',
+                content: {
+                    'application/json': {
+                        schema: {
+                            type: 'object',
+                            properties: {
+                                success: { type: 'boolean' },
+                                user: { type: 'object', description: 'the id and username of whoever signed in.', properties: { id: { type: 'number' }, username: { type: 'string' } } },
+                                access: { type: 'string', enum: ['anyone', 'list'], description: 'the current access method; either "anyone" or "list"' },
+                                error: { type: 'string', description: 'present on failure with a string describing the error' }
+                            }
+                        },
+                        examples: {
+                            success: { value: { success: true, user: { id: 1, username: 'someone' }, access: 'anyone' } },
+                            failure: { value: { error: 'invalid code' } }
+                        }
+                    }
+                }
+            }
+        }
+    } })
 
 export default oauth;

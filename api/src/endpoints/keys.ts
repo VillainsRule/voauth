@@ -36,7 +36,19 @@ const keys = new Elysia()
             .map((k) => `${k.userId}.${k.serial}`);
 
         return { revoked };
-    }, { body: t.Object({ id: t.String(), secret: t.String() }) })
+    }, { body: t.Object({
+        id: t.String({ description: 'your client ID' }),
+        secret: t.String({ description: 'your client secret' })
+    }), detail: {
+        hide: false,
+        summary: 'list deleted API keys',
+        description: 'returns a list of all the deleted API keys for your app',
+        responses: {
+            200: { description: 'the full list', content: { 'application/json': { example: { revoked: ['1.3', '7.1'] } } } },
+            401: { description: 'invalid app id or secret' },
+            429: { description: 'more than 60 requests a minute from one IP' }
+        }
+    } })
 
     .resolve(({ cookie }) => {
         if (cookie.session && typeof cookie.session.value === 'string') {
