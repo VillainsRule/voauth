@@ -4,11 +4,13 @@ import { navigate } from 'wouter-preact/use-browser-location';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 
-import { ArrowLeft, Check, ChevronDown, Copy, LogOut } from 'lucide-react';
+import { ArrowLeft, BookOpen, Check, ChevronDown, Copy, Hash, House, KeyRound, LayoutGrid, LogOut, Settings, Shield, UserRound, Users } from 'lucide-react';
 import { DropdownMenu } from 'radix-ui';
 
 import AppIcon from './routes/apps/AppIcon';
+import LoginCode from './routes/LoginCode';
 
 import api from '@/lib/eden';
 
@@ -25,6 +27,7 @@ interface ShellProps {
 const Shell = ({ appNav, isPublic, fill, children }: ShellProps) => {
     const [location] = useLocation();
     const [copied, setCopied] = useState(false);
+    const [codeOpen, setCodeOpen] = useState(false);
 
     useEffect(() => {
         if (!window.props.user && !isPublic) navigate('/auth');
@@ -33,18 +36,16 @@ const Shell = ({ appNav, isPublic, fill, children }: ShellProps) => {
     if (!window.props.user && !isPublic) return <>redirecting...</>;
 
     const items = appNav ? [
-        { href: `/apps/${appNav.id}`, label: 'general', active: appNav.active === 'general' },
-        { href: `/apps/${appNav.id}/oauth2`, label: 'oauth2', active: appNav.active === 'oauth2' },
-        { href: `/apps/${appNav.id}/keys`, label: 'api keys', active: appNav.active === 'keys' },
-        { href: `/apps/${appNav.id}/users`, label: 'users', active: appNav.active === 'users' },
-        { href: `/apps/${appNav.id}/docs`, label: 'docs', active: appNav.active === 'docs' }
+        { href: `/apps/${appNav.id}`, label: 'general', icon: Settings, active: appNav.active === 'general' },
+        { href: `/apps/${appNav.id}/oauth2`, label: 'oauth2', icon: Shield, active: appNav.active === 'oauth2' },
+        { href: `/apps/${appNav.id}/keys`, label: 'api keys', icon: KeyRound, active: appNav.active === 'keys' },
+        { href: `/apps/${appNav.id}/users`, label: 'users', icon: Users, active: appNav.active === 'users' },
+        { href: `/apps/${appNav.id}/docs`, label: 'docs', icon: BookOpen, active: appNav.active === 'docs' }
     ] : [
-        { href: '/home', label: 'home', active: location === '/home' },
-        { href: '/apps', label: 'applications', active: location === '/apps' },
-        { href: '/keys', label: 'api keys', active: location === '/keys' },
-        { href: '/account', label: 'account', active: location === '/account' },
-        { href: '/code', label: 'login code', active: location === '/code' },
-        { href: '/docs', label: 'docs', active: location === '/docs' }
+        { href: '/home', label: 'home', icon: House, active: location === '/home' },
+        { href: '/apps', label: 'applications', icon: LayoutGrid, active: location === '/apps' },
+        { href: '/keys', label: 'api keys', icon: KeyRound, active: location === '/keys' },
+        { href: '/account', label: 'account', icon: UserRound, active: location === '/account' }
     ];
 
     return (
@@ -66,6 +67,19 @@ const Shell = ({ appNav, isPublic, fill, children }: ShellProps) => {
                                 </Badge>
                             </div>
 
+                            <Dialog open={codeOpen} onOpenChange={setCodeOpen}>
+                                <DialogTrigger className='flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs text-muted-foreground outline-none cursor-pointer hover:bg-secondary hover:text-foreground'>
+                                    <Hash className='size-3.5' />
+                                    login code
+                                </DialogTrigger>
+                                <DialogContent className='sm:max-w-md'>
+                                    <DialogHeader>
+                                        <DialogTitle>login code</DialogTitle>
+                                        <DialogDescription>use this code to authorize apps on shared devices. it doesn't sign you into voauth.</DialogDescription>
+                                    </DialogHeader>
+                                    <LoginCode />
+                                </DialogContent>
+                            </Dialog>
                             <Button variant='ghost' size='sm' className='h-7 gap-1.5 text-xs text-muted-foreground hover:bg-destructive/10 hover:text-destructive'
                                 onClick={() => api.auth.logout.post().then(() => window.location.href = '/auth')}>
                                 <LogOut className='size-3.5' />
@@ -118,8 +132,9 @@ const Shell = ({ appNav, isPublic, fill, children }: ShellProps) => {
 
                                     <Link
                                         href={item.href}
-                                        className={`rounded-lg px-4 md:px-7 py-2 ${appNav ? 'text-sm' : 'text-lg'} whitespace-nowrap transition-colors ${item.active ? 'font-semibold tracking-tight bg-secondary/60' : 'text-muted-foreground hover:text-foreground hover:bg-secondary/30'}`}
+                                        className={`flex items-center gap-3 rounded-lg px-4 md:px-7 py-2 ${appNav ? 'text-sm' : 'text-lg'} whitespace-nowrap transition-colors ${item.active ? 'font-semibold tracking-tight bg-secondary/60' : 'text-muted-foreground hover:text-foreground hover:bg-secondary/30'}`}
                                     >
+                                        <item.icon className={appNav ? 'size-4 shrink-0' : 'size-5 shrink-0'} />
                                         {item.label}
                                     </Link>
                                 </Fragment>

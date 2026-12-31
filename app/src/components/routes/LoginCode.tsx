@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { Button } from '@/components/ui/button';
 
-import Shell from '../Shell';
+import { RotateCw } from 'lucide-react';
 
 import api, { errorFrom } from '@/lib/eden';
 
@@ -23,7 +23,10 @@ const LoginCode = () => {
         setLogin({ code: res.data.code, expiresAt: Date.now() + res.data.expiresIn });
     });
 
-    useEffect(() => buttonRef.current?.focus(), []);
+    useEffect(() => {
+        generate();
+        buttonRef.current?.focus();
+    }, []);
 
     useEffect(() => {
         if (!login) return;
@@ -33,25 +36,19 @@ const LoginCode = () => {
     }, [login]);
 
     return (
-        <Shell>
-            <div className='flex flex-col flex-1 w-full px-2 pb-4'>
-                <h1 className='text-3xl font-bold tracking-tight mb-2'>login code</h1>
-                <p className='text-sm text-muted-foreground mb-8'>use this code to authorize apps on shared devices. it doesn't sign you into voauth.</p>
+        <div className='flex flex-col gap-4'>
+            <div className='flex flex-col items-center justify-center gap-4 rounded-xl bg-card ring-1 ring-foreground/10 p-8'>
+                    {secondsLeft > 0 && <p className='text-5xl font-bold font-mono tracking-[0.2em] pl-[0.2em]'>{login!.code}</p>}
 
-                <div className='flex flex-col flex-1 items-center justify-center gap-4 rounded-xl bg-card ring-1 ring-foreground/10 p-8'>
-                    {secondsLeft > 0 && <>
-                        <p className='text-5xl font-bold font-mono tracking-[0.2em] pl-[0.2em]'>{login!.code}</p>
-                        <p className='text-sm text-muted-foreground'>expires in {secondsLeft}s</p>
-                    </>}
-
-                    {login && secondsLeft === 0 && <p className='text-sm text-muted-foreground'>code expired</p>}
-
-                    <Button ref={buttonRef} variant='outline' className='focus:border-ring focus:ring-3 focus:ring-ring/50' onClick={generate}>{login ? 'refresh code' : 'get code'}</Button>
+                    <div className='flex items-center gap-2 text-sm text-muted-foreground'>
+                        {secondsLeft > 0 && <span>expires in {secondsLeft}s</span>}
+                        {login && secondsLeft === 0 && <span>code expired</span>}
+                        <Button ref={buttonRef} variant='ghost' size='icon' className='size-6' aria-label='refresh code' onClick={generate}><RotateCw /></Button>
+                    </div>
 
                     {error && <p className='text-destructive text-sm'>{error}</p>}
                 </div>
-            </div>
-        </Shell>
+        </div>
     );
 }
 

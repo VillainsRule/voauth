@@ -25,17 +25,17 @@ export const getRelativeTime = (timestamp: number): string => {
     const diff = Math.floor((Date.now() - timestamp) / 1000);
 
     const units = [
-        { name: 'month', secs: 2592000 },
-        { name: 'week', secs: 604800 },
-        { name: 'day', secs: 86400 },
-        { name: 'hour', secs: 3600 },
-        { name: 'minute', secs: 60 },
-        { name: 'second', secs: 1 }
+        { name: 'mo', secs: 2592000 },
+        { name: 'w', secs: 604800 },
+        { name: 'd', secs: 86400 },
+        { name: 'h', secs: 3600 },
+        { name: 'm', secs: 60 },
+        { name: 's', secs: 1 }
     ];
 
     for (const unit of units) {
         const value = Math.floor(diff / unit.secs);
-        if (value > 0) return `${value} ${unit.name}${value > 1 ? 's' : ''} ago`;
+        if (value > 0) return `${value}${unit.name} ago`;
     }
 
     return 'just now';
