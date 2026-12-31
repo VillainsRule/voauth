@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight, LoaderCircle } from 'lucide-react';
 
 import api, { errorFrom } from '@/lib/eden'
 
@@ -50,6 +50,7 @@ export default function Auth() {
 
     const [error, setError] = useState<string>('');
     const [busy, setBusy] = useState(false);
+    const [approval, setApproval] = useState('');
 
     const [usernameInput, setUsernameInput] = useState<string>('');
     const [passwordInput, setPasswordInput] = useState<string>('');
@@ -117,8 +118,8 @@ export default function Auth() {
                     await api.auth.flow.create.post({ username: usernameInput, password: passwordInput }) :
                     await api.auth.flow.password.post({ username: usernameInput, password: passwordInput, oauth: oauthRequest });
 
-                if (res.data && 'redirect' in res.data) location.replace(res.data.redirect);
-                else if (res.data && 'user' in res.data) next();
+                if (res.data && 'user' in res.data) next();
+                else if (res.data && 'approval' in res.data) (setApproval(res.data.approval), setPasswordInput(''));
                 else setError(errorFrom(res));
             }
         } catch (err) {
@@ -143,6 +144,25 @@ export default function Auth() {
         else if (flowStep !== 'username') passwordRef.current?.focus();
     }, [flowStep]);
 
+    useEffect(() => {
+        if (!approval) return;
+
+        let timeout: ReturnType<typeof setTimeout>;
+        let cancelled = false;
+
+        const poll = async () => {
+            const res = await api.auth.approvals.status.post({ id: approval }).catch(() => null);
+            if (cancelled) return;
+
+            if (res?.data && 'redirect' in res.data) location.replace(res.data.redirect);
+            else if (res?.error) (setApproval(''), setError(errorFrom(res)));
+            else timeout = setTimeout(poll, 2000);
+        }
+
+        poll();
+        return () => (cancelled = true, clearTimeout(timeout));
+    }, [approval]);
+
     if (window.props.user) return null;
 
     return (
@@ -151,14 +171,14 @@ export default function Auth() {
                 <CardHeader className='text-center flex flex-col items-center gap-0'>
                     <CardTitle className='text-xl'>voauth</CardTitle>
                     <CardDescription>
-                        {flowStep === 'username' ? (safeTo ? 'login with voauth to continue' : passkeysEnabled ? 'enter your username or tap your passkey' : 'enter your username to continue') :
+                        {approval ? 'check another device to confirm the login' : flowStep === 'username' ?(safeTo ? 'login with voauth to continue' : passkeysEnabled ? 'enter your username or tap your passkey' : 'enter your username to continue') :
                             flowStep === 'create' ? 'you don\'t have an account. register one:' :
                                 allowCredentials.length > 0 && passkeysEnabled ? `use your passkey${oauthRequest ? ', password, or login code' : ' or enter your password'}` : oauthRequest ? 'enter your password or login code' : 'enter your password to continue'}
                     </CardDescription>
                 </CardHeader>
 
                 <CardContent>
-                    <form className='space-y-3' onSubmit={submit}>
+                    {approval ? <LoaderCircle className='size-6 mx-auto my-4 animate-spin text-muted-foreground' /> : <form className='space-y-3' onSubmit={submit}>
                         {flowStep === 'username' ? (
                             <div className='flex gap-3'>
                                 <Input
@@ -236,7 +256,7 @@ export default function Auth() {
                         </>}
 
                         {error && (<p className='text-destructive text-sm'>{error}</p>)}
-                    </form>
+                    </form>}
                 </CardContent>
             </Card>
         </div>

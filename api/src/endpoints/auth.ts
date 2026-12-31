@@ -1,15 +1,16 @@
 import { Elysia, status, t } from 'elysia';
 
+import appDB from '../db/impl/AppDB';
 import passkeyDB from '../db/impl/PasskeyDB';
 import userDB, { SESSION_TTL } from '../db/impl/UserDB';
 
 import Hasher, { passwordError } from '../util/hasher';
 import { registrationHeader } from '../util/dbsc';
-import { clearLoginCode, consumeLoginCode, createLoginCode, LOGIN_CODE_TTL } from '../util/loginCode';
+import { clearLoginCode, consumeLoginCode, createApproval, createLoginCode, getApproval, LOGIN_CODE_TTL, pendingApprovals, removeApproval } from '../util/loginCode';
 import { clientIP, createLimiter } from '../util/ratelimit';
 import { signUID } from '../util/uid';
 
-import { requestConsent } from './oauth';
+import { findTargetApp, requestConsent } from './oauth';
 
 const passkeysConfigured = typeof process.env.RP_ID === 'string';
 
@@ -91,8 +92,8 @@ const auth = new Elysia({ name: 'auth' })
             if (loginFailures.blocked(ip)) return tooMany();
 
             if (body.oauth && consumeLoginCode(user.id, body.password)) {
-                const result = requestConsent(user.id, body.oauth);
-                return 'error' in result ? status(400, result) : result;
+                const app = findTargetApp(user.id, body.oauth);
+                return 'error' in app ? status(400, app) : { approval: createApproval(user.id, body.oauth, ip) };
             }
 
             if (!Hasher.matches(body.password, user.password)) {
@@ -146,6 +147,43 @@ const auth = new Elysia({ name: 'auth' })
 
         return { code: createLoginCode(user.id), expiresIn: LOGIN_CODE_TTL };
     }, { cookie: t.Cookie({ session: t.String() }) })
+
+    .post('/api/auth/approvals/status', async ({ body }) => {
+        const approval = getApproval(body.id);
+        if (!approval) return status(400, { error: 'login expired; please start again with a new code' });
+        if (approval.approved === undefined) return { pending: true };
+
+        removeApproval(body.id);
+        if (!approval.approved) return status(403, { error: 'your login was denied' });
+
+        const result = requestConsent(approval.userId, approval.target);
+        return 'error' in result ? status(400, result) : result;
+    }, { body: t.Object({ id: t.String() }) })
+
+    .get('/api/auth/approvals', async ({ cookie: { session } }) => {
+        const user = userDB.getSession(session.value);
+        if (!user) return status(401, { error: 'not logged in' });
+
+        return {
+            approvals: pendingApprovals(user.id).map(([id, { target, ip }]) => ({
+                id,
+                ip,
+                app: appDB.get(target.clientId)?.name,
+                redirectHost: new URL(target.redirectURI).origin
+            }))
+        };
+    }, { cookie: t.Cookie({ session: t.String() }) })
+
+    .post('/api/auth/approvals', async ({ body, cookie: { session } }) => {
+        const user = userDB.getSession(session.value);
+        if (!user) return status(401, { error: 'not logged in' });
+
+        const approval = getApproval(body.id);
+        if (!approval || approval.userId !== user.id || approval.approved !== undefined) return status(400, { error: 'this login expired' });
+
+        approval.approved = body.approve;
+        return {};
+    }, { body: t.Object({ id: t.String(), approve: t.Boolean() }), cookie: t.Cookie({ session: t.String() }) })
 
     .post('/api/auth/logout', async ({ cookie: { session, uid } }) => {
         const user = userDB.getSession(session.value);

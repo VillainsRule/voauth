@@ -57,7 +57,7 @@ const loginLinkFor = ({ clientId, redirectURI, state }: OAuthTarget): string => 
     return `/auth?${new URLSearchParams({ to: `/oauth/v1?${returnParams}` })}`;
 }
 
-const findTargetApp = (userId: number, { clientId, redirectURI }: OAuthTarget): DBApp | { error: string } => {
+export const findTargetApp = (userId: number, { clientId, redirectURI }: OAuthTarget): DBApp | { error: string } => {
     const app = appDB.get(clientId);
     if (!app || !app.redirectURIs.some(uri => redirectURIMatches(uri, redirectURI))) return { error: 'invalid client_id or redirect_uri' };
     if (!canSignIn(app, userId)) return { error: 'this app only lets in specific people' };
@@ -173,36 +173,38 @@ const oauth = new Elysia({ name: 'oauth' })
         connect(user, app);
 
         return { success: true, user: { id: user.id, username: user.username }, access: app.access ?? 'anyone' };
-    }, { body: t.Object({
-        appId: t.String({ description: 'this app\'s id', examples: ['CLIENT_ID'] }),
-        appSecret: t.String({ description: 'the special key (from the oauth2 page) that authenticates your server with voauth', examples: ['CLIENT_SECRET'] }),
-        code: t.String({ description: 'the code from the redirect', examples: ['abc123'] }),
-        redirectURI: t.Optional(t.String({ description: 'the redirect_uri you sent the user with', examples: ['REDIRECT_URI'] }))
-    }), detail: {
-        summary: 'exchange it',
-        description: 'this request should ALWAYS be sent from your server',
-        responses: {
-            200: {
-                description: '**you\'re done:** note that errors at this endpoint are 200 with an error field in the body...ALWAYS parse the response',
-                content: {
-                    'application/json': {
-                        schema: {
-                            type: 'object',
-                            properties: {
-                                success: { type: 'boolean' },
-                                user: { type: 'object', description: 'the id and username of whoever signed in.', properties: { id: { type: 'number' }, username: { type: 'string' } } },
-                                access: { type: 'string', enum: ['anyone', 'list'], description: 'the current access method; either "anyone" or "list"' },
-                                error: { type: 'string', description: 'present on failure with a string describing the error' }
+    }, {
+        body: t.Object({
+            appId: t.String({ description: 'this app\'s id', examples: ['CLIENT_ID'] }),
+            appSecret: t.String({ description: 'the special key (from the oauth2 page) that authenticates your server with voauth', examples: ['CLIENT_SECRET'] }),
+            code: t.String({ description: 'the code from the redirect', examples: ['abc123'] }),
+            redirectURI: t.Optional(t.String({ description: 'the redirect_uri you sent the user with', examples: ['REDIRECT_URI'] }))
+        }), detail: {
+            summary: 'exchange it',
+            description: 'this request should ALWAYS be sent from your server',
+            responses: {
+                200: {
+                    description: '**you\'re done:** note that errors at this endpoint are 200 with an error field in the body...ALWAYS parse the response',
+                    content: {
+                        'application/json': {
+                            schema: {
+                                type: 'object',
+                                properties: {
+                                    success: { type: 'boolean' },
+                                    user: { type: 'object', description: 'the id and username of whoever signed in.', properties: { id: { type: 'number' }, username: { type: 'string' } } },
+                                    access: { type: 'string', enum: ['anyone', 'list'], description: 'the current access method; either "anyone" or "list"' },
+                                    error: { type: 'string', description: 'present on failure with a string describing the error' }
+                                }
+                            },
+                            examples: {
+                                success: { value: { success: true, user: { id: 1, username: 'someone' }, access: 'anyone' } },
+                                failure: { value: { error: 'invalid code' } }
                             }
-                        },
-                        examples: {
-                            success: { value: { success: true, user: { id: 1, username: 'someone' }, access: 'anyone' } },
-                            failure: { value: { error: 'invalid code' } }
                         }
                     }
                 }
             }
         }
-    } })
+    })
 
 export default oauth;

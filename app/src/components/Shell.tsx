@@ -6,7 +6,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 
-import { ArrowLeft, BookOpen, Check, ChevronDown, Copy, Hash, House, KeyRound, LayoutGrid, LogOut, Settings, Shield, UserRound, Users } from 'lucide-react';
+import { ArrowLeft, BookOpen, Check, ChevronDown, Copy, Hash, House, KeyRound, LayoutGrid, LogOut, Settings, Shield, UserRound, Users, X } from 'lucide-react';
 import { DropdownMenu } from 'radix-ui';
 
 import AppIcon from './routes/apps/AppIcon';
@@ -28,9 +28,24 @@ const Shell = ({ appNav, isPublic, fill, children }: ShellProps) => {
     const [location] = useLocation();
     const [copied, setCopied] = useState(false);
     const [codeOpen, setCodeOpen] = useState(false);
+    const [approvals, setApprovals] = useState<{ id: string, ip: string, app?: string, redirectHost: string }[]>([]);
+
+    const approval = approvals[0];
+
+    const decide = (id: string, approve: boolean) => api.auth.approvals.post({ id, approve }).then(() => setApprovals((prev) => prev.filter(a => a.id !== id)));
 
     useEffect(() => {
         if (!window.props.user && !isPublic) navigate('/auth');
+    }, []);
+
+    useEffect(() => {
+        if (!window.props.user) return;
+
+        const poll = () => document.visibilityState === 'visible' && api.auth.approvals.get().then((res) => res.data && setApprovals(res.data.approvals));
+
+        poll();
+        const interval = setInterval(poll, 3000);
+        return () => clearInterval(interval);
     }, []);
 
     if (!window.props.user && !isPublic) return <>redirecting...</>;
@@ -50,6 +65,25 @@ const Shell = ({ appNav, isPublic, fill, children }: ShellProps) => {
 
     return (
         <div className={`flex flex-col bg-muted/30 ${fill ? 'h-dvh' : 'min-h-screen md:h-screen'}`}>
+            <Dialog open={!!approval}>
+                <DialogContent className='sm:max-w-sm' showCloseButton={false} onEscapeKeyDown={(e: Event) => e.preventDefault()} onInteractOutside={(e: Event) => e.preventDefault()}>
+                    <DialogHeader>
+                        <DialogTitle>confirm login</DialogTitle>
+                        <DialogDescription>someone used your login code to sign into {approval?.app || 'an app'}. only approve if this was you.</DialogDescription>
+                    </DialogHeader>
+
+                    <div className='flex flex-col gap-1 text-xs text-muted-foreground break-all'>
+                        <span>sends you to {approval?.redirectHost}</span>
+                        <span>from IP {approval?.ip}</span>
+                    </div>
+
+                    <div className='grid grid-cols-2 gap-3'>
+                        <Button variant='outline' className='h-12 hover:bg-destructive/10 hover:text-destructive' aria-label='deny login' onClick={() => decide(approval!.id, false)}><X className='size-5' /></Button>
+                        <Button variant='outline' className='h-12' aria-label='approve login' onClick={() => decide(approval!.id, true)}><Check className='size-5' /></Button>
+                    </div>
+                </DialogContent>
+            </Dialog>
+
             <header className='flex items-center shrink-0 py-4'>
                 <Link href={window.props.user ? '/home' : '/'} className='md:w-72 shrink-0 text-center text-3xl font-extrabold tracking-tight text-primary drop-shadow-sm px-4 md:px-0'>voauth</Link>
 
@@ -75,7 +109,7 @@ const Shell = ({ appNav, isPublic, fill, children }: ShellProps) => {
                                 <DialogContent className='sm:max-w-md'>
                                     <DialogHeader>
                                         <DialogTitle>login code</DialogTitle>
-                                        <DialogDescription>use this code to authorize apps on shared devices. it doesn't sign you into voauth.</DialogDescription>
+                                        <DialogDescription>use this code to sign into third party apps. it doesn't sign you into voauth, and you'll need to approve the login.</DialogDescription>
                                     </DialogHeader>
                                     <LoginCode />
                                 </DialogContent>

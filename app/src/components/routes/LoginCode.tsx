@@ -38,16 +38,16 @@ const LoginCode = () => {
     return (
         <div className='flex flex-col gap-4'>
             <div className='flex flex-col items-center justify-center gap-4 rounded-xl bg-card ring-1 ring-foreground/10 p-8'>
-                    {secondsLeft > 0 && <p className='text-5xl font-bold font-mono tracking-[0.2em] pl-[0.2em]'>{login!.code}</p>}
+                {secondsLeft > 0 && <p className='text-5xl font-bold font-mono tracking-[0.2em] pl-[0.2em]'>{login!.code}</p>}
 
-                    <div className='flex items-center gap-2 text-sm text-muted-foreground'>
-                        {secondsLeft > 0 && <span>expires in {secondsLeft}s</span>}
-                        {login && secondsLeft === 0 && <span>code expired</span>}
-                        <Button ref={buttonRef} variant='ghost' size='icon' className='size-6' aria-label='refresh code' onClick={generate}><RotateCw /></Button>
-                    </div>
-
-                    {error && <p className='text-destructive text-sm'>{error}</p>}
+                <div className='flex items-center gap-2 text-sm text-muted-foreground'>
+                    {secondsLeft > 0 && <span>expires in {secondsLeft}s</span>}
+                    {login && secondsLeft === 0 && <span>code expired</span>}
+                    <Button ref={buttonRef} variant='ghost' size='icon' className='size-6' aria-label='refresh code' onClick={generate}><RotateCw /></Button>
                 </div>
+
+                {error && <p className='text-destructive text-sm'>{error}</p>}
+            </div>
         </div>
     );
 }
