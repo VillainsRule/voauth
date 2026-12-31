@@ -11,8 +11,8 @@
     "dependencies": {
         "@elysiajs/eden": "^1.4.9",
         "@elysiajs/openapi": "^1.4.14",
-        "@simplewebauthn/browser": "^13.3.0",
-        "@simplewebauthn/server": "^13.3.0",
+        "@simplewebauthn/browser": "^14.2.0",
+        "@simplewebauthn/server": "^14.2.1",
         "@tailwindcss/vite": "^4.2.4",
         "class-variance-authority": "^0.7.1",
         "cn": "^0.5.2",

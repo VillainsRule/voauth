@@ -32,6 +32,16 @@ export interface DBUser {
     connectedIds: string[];
 }
 
+export interface DBBinding {
+    id: string;
+    userId: number;
+    loginToken: string;
+    alg: 'ES256' | 'RS256';
+    jwk: import('node:crypto').webcrypto.JsonWebKey;
+    createdAt: number;
+    expiresAt: number;
+}
+
 export interface PublicUser {
     id: number;
     username: string;

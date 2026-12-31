@@ -8,6 +8,7 @@ import mime from 'mime/lite';
 
 import apps from './endpoints/apps';
 import auth from './endpoints/auth';
+import dbsc from './endpoints/dbsc';
 import home from './endpoints/home.js';
 import keys from './endpoints/keys.js';
 import oauth from './endpoints/oauth.js';
@@ -112,6 +113,7 @@ const app = new Elysia({ serve: { maxRequestBodySize: 1024 * 1024 * 0.05 } })
     .use(files)
     .use(apps)
     .use(auth)
+    .use(dbsc)
     .use(home)
     .use(oauth)
     .use(keys)

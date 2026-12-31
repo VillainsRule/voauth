@@ -116,7 +116,7 @@ const oauth = new Elysia({ name: 'oauth' })
 
         return new Response(null, {
             status: 302,
-            headers: { Location: issueRedirect(() => userDB.getSession(session), client_id, redirect_uri, state) }
+            headers: { Location: issueRedirect(userDB.watchSession(session), client_id, redirect_uri, state) }
         });
     }, { query: t.Object({ client_id: t.Optional(t.String()), redirect_uri: t.Optional(t.String()), state: t.Optional(t.String()), ticket: t.Optional(t.String()) }), cookie: t.Cookie({ session: t.Optional(t.String()), uid: t.Optional(t.String()) }), detail: {} })
 

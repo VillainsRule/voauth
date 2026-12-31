@@ -14,6 +14,7 @@ import {
 import passkeyDB from '../db/impl/PasskeyDB';
 import userDB, { SESSION_TTL } from '../db/impl/UserDB';
 
+import { registrationHeader } from '../util/dbsc';
 import { clientIP, createLimiter } from '../util/ratelimit';
 import { signUID } from '../util/uid';
 
@@ -131,19 +132,7 @@ const passkeys = new Elysia({ name: 'passkeys' })
                 clientDataJSON: t.String(),
                 attestationObject: t.String(),
                 authenticatorData: t.Optional(t.String()),
-                transports: t.Optional(
-                    t.Array(
-                        t.Union([
-                            t.Literal('ble'),
-                            t.Literal('cable'),
-                            t.Literal('hybrid'),
-                            t.Literal('internal'),
-                            t.Literal('nfc'),
-                            t.Literal('smart-card'),
-                            t.Literal('usb')
-                        ])
-                    )
-                ),
+                transports: t.Optional(t.Array(t.String())),
                 publicKeyAlgorithm: t.Optional(t.Number()),
                 publicKey: t.Optional(t.String())
             }),
@@ -185,7 +174,7 @@ const passkeys = new Elysia({ name: 'passkeys' })
         return options;
     }, { body: t.Object({ username: t.Optional(t.String()) }) })
 
-    .post('/api/auth/webauthn/login/verify', async ({ body, cookie: { webauthn, uid, session } }) => {
+    .post('/api/auth/webauthn/login/verify', async ({ body, set, cookie: { webauthn, uid, session } }) => {
         if (!passkeysConfigured) return status(404);
 
         const challenge = webauthn.value;
@@ -231,12 +220,14 @@ const passkeys = new Elysia({ name: 'passkeys' })
             lastUsed: Date.now()
         });
 
-        session.value = userDB.createSession(user);
+        const token = userDB.createSession(user);
+        session.value = token;
         session.httpOnly = true;
         session.path = '/';
         session.sameSite = 'lax';
         session.secure = true;
         session.expires = new Date(Date.now() + SESSION_TTL);
+        set.headers['secure-session-registration'] = registrationHeader(user.id, token);
 
         const expireDate = new Date()
         expireDate.setDate(expireDate.getDate() + 400)

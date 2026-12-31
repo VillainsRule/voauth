@@ -4,6 +4,7 @@ import passkeyDB from '../db/impl/PasskeyDB';
 import userDB, { SESSION_TTL } from '../db/impl/UserDB';
 
 import Hasher, { passwordError } from '../util/hasher';
+import { registrationHeader } from '../util/dbsc';
 import { clearLoginCode, consumeLoginCode, createLoginCode, LOGIN_CODE_TTL } from '../util/loginCode';
 import { clientIP, createLimiter } from '../util/ratelimit';
 import { signUID } from '../util/uid';
@@ -40,7 +41,7 @@ const auth = new Elysia({ name: 'auth' })
         return status(404, { error: 'user not found' });
     }, { body: t.Object({ username: t.String() }) })
 
-    .post('/api/auth/flow/create', async ({ body, request, server, cookie: { session } }) => {
+    .post('/api/auth/flow/create', async ({ body, request, server, set, cookie: { session } }) => {
         const ip = clientIP(request, server);
         if (accountLimiter.hit(ip)) return tooMany();
 
@@ -65,17 +66,19 @@ const auth = new Elysia({ name: 'auth' })
             connectedIds: []
         });
 
-        session.value = userDB.createSession(newUser);
+        const token = userDB.createSession(newUser);
+        session.value = token;
         session.httpOnly = true;
         session.path = '/';
         session.sameSite = 'lax';
         session.secure = true;
         session.expires = new Date(Date.now() + SESSION_TTL);
+        set.headers['secure-session-registration'] = registrationHeader(newUser.id, token);
 
         return { user: { id: newUser.id, username: newUser.username }, instance: { passkeysConfigured } };
     }, { body: t.Object({ username: t.String(), password: t.String() }), cookie: t.Object({ session: t.Optional(t.String()) }) })
 
-    .post('/api/auth/flow/password', async ({ body, request, server, cookie: { session, uid } }) => {
+    .post('/api/auth/flow/password', async ({ body, request, server, set, cookie: { session, uid } }) => {
         try {
             const ip = clientIP(request, server);
             if (accountLimiter.hit(ip)) return tooMany();
@@ -97,12 +100,14 @@ const auth = new Elysia({ name: 'auth' })
                 return status(401, { error: 'incorrect password' });
             }
 
-            session.value = userDB.createSession(user);
+            const token = userDB.createSession(user);
+            session.value = token;
             session.httpOnly = true;
             session.path = '/';
             session.sameSite = 'lax';
             session.secure = true;
             session.expires = new Date(Date.now() + SESSION_TTL);
+            set.headers['secure-session-registration'] = registrationHeader(user.id, token);
 
             const expireDate = new Date()
             expireDate.setDate(expireDate.getDate() + 400)
@@ -128,7 +133,8 @@ const auth = new Elysia({ name: 'auth' })
         const pwError = passwordError(body.password);
         if (pwError) return status(400, { error: pwError });
 
-        userDB.update(user.id, { password: Hasher.encode(body.password), sessions: [session.value] });
+        userDB.update(user.id, { password: Hasher.encode(body.password) });
+        userDB.endOtherSessions(user, session.value);
         clearLoginCode(user.id);
 
         return {};
@@ -144,7 +150,7 @@ const auth = new Elysia({ name: 'auth' })
     .post('/api/auth/logout', async ({ cookie: { session, uid } }) => {
         const user = userDB.getSession(session.value);
 
-        if (user) userDB.update(user.id, { sessions: user.sessions.filter(s => s !== session.value) });
+        if (user) userDB.endSession(user, session.value);
 
         session.value = '';
         session.httpOnly = true;
