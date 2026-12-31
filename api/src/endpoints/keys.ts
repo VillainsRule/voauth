@@ -19,6 +19,15 @@ const revokedLimiter = createLimiter(60, 60 * 1000);
 const EXPIRY_DAYS = [7, 30, 90, 365];
 const MAX_KEYS = 100;
 
+export const revokeLockedOutKeys = (appId: string): void => {
+    const app = appDB.get(appId);
+
+    for (const key of apiKeyDB.getAll()) {
+        if (key.appId !== appId || key.revokedAt !== undefined || (app && canSignIn(app, key.userId))) continue;
+        apiKeyDB.update(key.id, { revokedAt: Date.now() });
+    }
+}
+
 const keys = new Elysia()
     .guard({ detail: { hide: true } })
 

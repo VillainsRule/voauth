@@ -5,6 +5,8 @@ import Elysia, { status, t } from 'elysia';
 import appDB from '../db/impl/AppDB.js';
 import userDB from '../db/impl/UserDB.js';
 
+import { revokeLockedOutKeys } from './keys.js';
+
 import { keyVersionOf, MAX_VERSION, signingKeysFor } from '../util/apiKey.js';
 import { createLimiter } from '../util/ratelimit.js';
 
@@ -84,6 +86,7 @@ const apps = new Elysia()
         const users = userDB.getAll();
         users.forEach((u) => u && u.connectedIds.includes(app.id) && userDB.update(u.id, { connectedIds: u.connectedIds.filter(i => i !== app.id) }));
         appDB.remove(body.id);
+        revokeLockedOutKeys(body.id);
 
         return {};
     }, { body: t.Object({ id: t.String() }) })
@@ -154,6 +157,7 @@ const apps = new Elysia()
         if (app.ownerId !== user.id) return status(403, { error: 'you do not own this app' });
 
         appDB.update(body.id, { access: body.access });
+        revokeLockedOutKeys(body.id);
 
         return {};
     }, { body: t.Object({ id: t.String(), access: t.Union([t.Literal('anyone'), t.Literal('list')]) }) })
@@ -184,6 +188,7 @@ const apps = new Elysia()
         if (app.ownerId !== user.id) return status(403, { error: 'you do not own this app' });
 
         appDB.update(body.id, { allowedUsers: (app.allowedUsers || []).filter((i) => i !== body.userId) });
+        revokeLockedOutKeys(body.id);
 
         return {};
     }, { body: t.Object({ id: t.String(), userId: t.Number() }) })

@@ -160,7 +160,7 @@ Rotate on the **user keys** tab. New API keys use the new version. Removing an o
 
 ### What a valid key does not tell you
 
-A valid key proves that voauth issued it to that user ID for your app and that it has not expired. The app's access list is checked when the key is made, not when it is used. If you remove someone from your app, their existing keys still verify, so check your own block list if that matters.
+A valid key proves that voauth issued it to that user ID for your app and that it has not expired. The app's access list is checked when the key is made, not when it is used. If someone loses access to your app, voauth adds their keys to the deleted list, so they keep verifying until your next pull. Without revocation turned on, they verify until they expire. Restoring access does not restore deleted keys.
 
 ## Request rules
 
